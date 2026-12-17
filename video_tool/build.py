@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Сборка вертикального ролика: картины с медленным зумом + персонаж внизу +
+пословные субтитры в такт озвучке.
+
+Пример:
+  python3 build.py --audio voice.mp3 --text script.txt \
+      --images paintings/ --character bust.png --out out.mp4
+
+Тайминг слов берётся (по приоритету):
+  1) --words words.json  ([{"w": "слово", "start": 0.0, "end": 0.4}, ...])
+  2) whisper, если установлен (pip install openai-whisper) и есть --text не нужен
+  3) --text + выравнивание по паузам в аудио (без нейросетей)
+"""
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+W, H, FPS = 1080, 1920, 30
+IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+
+
+def run(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"Ошибка команды:\n{' '.join(map(str, cmd))}\n{r.stderr[-3000:]}")
+    return r
+
+
+def duration(path):
+    r = run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "csv=p=0", str(path)])
+    return float(r.stdout.strip())
+
+
+# ---------------------------------------------------------------- тайминг слов
+def speech_segments(audio, total, noise_db=-35, min_sil=0.18):
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(audio), "-af",
+                        f"silencedetect=n={noise_db}dB:d={min_sil}", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    starts = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", r.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r.stderr)]
+    segs, cur = [], 0.0
+    for s, e in zip(starts, ends + [total] * (len(starts) - len(ends))):
+        if s - cur > 0.05:
+            segs.append((cur, s))
+        cur = e
+    if total - cur > 0.05:
+        segs.append((cur, total))
+    return segs or [(0.0, total)]
+
+
+def align_by_pauses(words, segs):
+    """Раскладывает слова по участкам речи пропорционально длине слов."""
+    weights = [len(w) + 2 for w in words]
+    speech_total = sum(e - s for s, e in segs)
+    k = speech_total / sum(weights)
+
+    def to_real(t):  # время в «склеенной речи» -> реальное время
+        for s, e in segs:
+            if t <= e - s + 1e-9:
+                return s + t
+            t -= e - s
+        return segs[-1][1]
+
+    out, acc = [], 0.0
+    for w, wt in zip(words, weights):
+        a, b = acc, acc + wt * k
+        out.append({"w": w, "start": round(to_real(a + 1e-6), 3),
+                    "end": round(to_real(b), 3)})
+        acc = b
+    return out
+
+
+def words_whisper(audio, lang):
+    import whisper  # noqa
+    model = whisper.load_model("small")
+    res = model.transcribe(str(audio), language=lang, word_timestamps=True)
+    return [{"w": w["word"].strip(), "start": w["start"], "end": w["end"]}
+            for seg in res["segments"] for w in seg.get("words", []) if w["word"].strip()]
+
+
+def get_words(args, total):
+    if args.words:
+        return json.loads(Path(args.words).read_text(encoding="utf-8"))
+    if args.text:
+        text = Path(args.text).read_text(encoding="utf-8")
+        tokens = text.split()
+        return align_by_pauses(tokens, speech_segments(args.audio, total))
+    try:
+        return words_whisper(args.audio, args.lang)
+    except Exception as e:  # noqa
+        sys.exit(f"Нет --text/--words, а whisper недоступен ({e}). Дайте текст озвучки через --text.")
+
+
+# ---------------------------------------------------------------- субтитры
+def chunk_words(words, max_words=3, max_chars=16, gap=0.35):
+    chunks, cur = [], []
+    for i, w in enumerate(words):
+        cur.append(w)
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        chars = sum(len(x["w"]) for x in cur)
+        if (nxt is None or len(cur) >= max_words or re.search(r"[.,!?;:…»\"]$", w["w"])
+                or nxt["start"] - w["end"] > gap
+                or chars + len(nxt["w"]) > max_chars):
+            chunks.append(cur)
+            cur = []
+    return chunks
+
+
+def ass_time(t):
+    t = max(0, t)
+    h, m = int(t // 3600), int(t % 3600 // 60)
+    s = t % 60
+    return f"{h}:{m:02d}:{s:05.2f}"
+
+
+def ass_escape(s):
+    return s.replace("\\", "").replace("{", "(").replace("}", ")")
+
+
+def build_ass(words, path, font, size, text_y, upper):
+    YEL, WHT = "&H002ED5FF&", "&H00FFFFFF&"
+    lines = [
+        "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}",
+        "WrapStyle: 2", "", "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+        "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Cap,{font},{size},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,"
+        "0,0,0,0,100,100,0,0,1,6,3,5,40,40,0,1",
+        "", "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    chunks = chunk_words(words)
+    for ci, ch in enumerate(chunks):
+        chunk_end = chunks[ci + 1][0]["start"] if ci + 1 < len(chunks) else ch[-1]["end"] + 0.6
+        chunk_end = min(chunk_end, ch[-1]["end"] + 0.8)
+        for wi, w in enumerate(ch):
+            st = w["start"]
+            en = ch[wi + 1]["start"] if wi + 1 < len(ch) else chunk_end
+            if en - st < 0.04:
+                continue
+            parts = []
+            for j, x in enumerate(ch[:wi + 1]):
+                txt = ass_escape(x["w"].upper() if upper else x["w"])
+                col = YEL if j == wi else WHT
+                if j == wi:  # новое слово: «выпрыгивает» и проявляется
+                    parts.append("{\\c%s\\alpha&HFF&\\fscx70\\fscy70"
+                                 "\\t(0,120,\\alpha&H00&\\fscx105\\fscy105)"
+                                 "\\t(120,200,\\fscx100\\fscy100)}%s" % (col, txt))
+                else:
+                    parts.append("{\\c%s\\alpha&H00&\\fscx100\\fscy100}%s" % (col, txt))
+            text = "{\\an5\\pos(%d,%d)}" % (W // 2, text_y) + "\\N".join(parts)
+            lines.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Cap,,0,0,0,,{text}")
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return chunks
+
+
+# ---------------------------------------------------------------- сцены
+def plan_scenes(chunks, total, n_images, cut):
+    n = max(1, min(n_images, round(total / cut)))
+    bounds = [c[0]["start"] for c in chunks[1:]]
+    cuts = []
+    for k in range(1, n):
+        target = total * k / n
+        best = min(bounds, key=lambda b: abs(b - target)) if bounds else target
+        if (not cuts or best - cuts[-1] > 0.8) and 0.8 < best < total - 0.8:
+            cuts.append(best)
+    times = [0.0] + cuts + [total]
+    return [(times[i], times[i + 1]) for i in range(len(times) - 1)]
+
+
+def render_scene(img, dur, out, zoom, idx):
+    frames = max(1, round(dur * FPS))
+    # чередуем: приближение к центру / лёгкий сдвиг вверх
+    if idx % 2 == 0:
+        z = f"1+{zoom}*on/{frames}"
+        y = "ih/2-(ih/zoom/2)"
+    else:
+        z = f"1.04+{zoom}*on/{frames}"
+        y = f"(ih-ih/zoom)*(0.6-0.2*on/{frames})"
+    vf = (f"scale={W*2}:{H*2}:force_original_aspect_ratio=increase,crop={W*2}:{H*2},"
+          f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='{y}':d={frames}:s={W}x{H}:fps={FPS},"
+          "format=yuv420p")
+    run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(img), "-vf", vf,
+         "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+         "-r", str(FPS), str(out)])
+
+
+# ---------------------------------------------------------------- main
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--audio", required=True)
+    p.add_argument("--images", required=True, help="папка с картинами (порядок = по имени)")
+    p.add_argument("--character", help="PNG персонажа с прозрачным фоном")
+    p.add_argument("--text", help="текст озвучки (.txt)")
+    p.add_argument("--words", help="готовые тайминги слов (.json)")
+    p.add_argument("--music", help="фоновая музыка (необязательно)")
+    p.add_argument("--music-volume", type=float, default=0.12)
+    p.add_argument("--lang", default="el")
+    p.add_argument("--cut", type=float, default=2.4, help="средняя длина сцены, сек")
+    p.add_argument("--zoom", type=float, default=0.10, help="сила приближения за сцену")
+    p.add_argument("--char-width", type=float, default=0.52, help="ширина персонажа, доля кадра")
+    p.add_argument("--font", default="Roboto Black Italic")
+    p.add_argument("--font-size", type=int, default=88)
+    p.add_argument("--text-y", type=float, default=0.44, help="высота субтитров, доля кадра")
+    p.add_argument("--upper", action="store_true", help="субтитры капсом")
+    p.add_argument("--out", default="out.mp4")
+    p.add_argument("--keep", action="store_true", help="сохранить words.json и subs.ass рядом с out")
+    args = p.parse_args()
+
+    total = duration(args.audio)
+    images = sorted(x for x in Path(args.images).iterdir() if x.suffix.lower() in IMG_EXT)
+    if not images:
+        sys.exit("В папке --images нет картинок")
+
+    tmp = Path(tempfile.mkdtemp(prefix="vb_"))
+    words = get_words(args, total)
+    ass = tmp / "subs.ass"
+    chunks = build_ass(words, ass, args.font, args.font_size, int(H * args.text_y), args.upper)
+    scenes = plan_scenes(chunks, total, len(images), args.cut)
+    print(f"Длительность {total:.1f} с, слов {len(words)}, сцен {len(scenes)}, картин {len(images)}")
+    if len(images) > len(scenes):
+        print(f"  (использованы первые {len(scenes)} картин; для более частых склеек уменьшите --cut)")
+
+    lst = tmp / "list.txt"
+    with lst.open("w") as f:
+        for i, (a, b) in enumerate(scenes):
+            seg = tmp / f"s{i:03d}.mp4"
+            render_scene(images[i], b - a, seg, args.zoom, i)
+            f.write(f"file '{seg}'\n")
+            print(f"  сцена {i+1}/{len(scenes)}: {a:5.1f}-{b:5.1f}  {images[i].name}")
+    bg = tmp / "bg.mp4"
+    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
+         "-c", "copy", str(bg)])
+
+    inputs = ["-i", str(bg), "-i", str(args.audio)]
+    fc, vlast, ai = [], "[0:v]", 2
+    if args.character:
+        inputs += ["-i", args.character]
+        cw = int(W * args.char_width)
+        fc.append(f"[{ai}:v]scale={cw}:-1[ch]")
+        fc.append(f"{vlast}[ch]overlay=(W-w)/2:H-h[v1]")
+        vlast, ai = "[v1]", ai + 1
+    fonts_dir = str(HERE / "fonts")
+    fc.append(f"{vlast}ass={ass}:fontsdir={fonts_dir}[v]")
+    amap = "1:a"
+    if args.music:
+        inputs += ["-stream_loop", "-1", "-i", args.music]
+        fc.append(f"[{ai}:a]volume={args.music_volume}[m];[1:a][m]amix=inputs=2:duration=first:normalize=0[a]")
+        amap = "[a]"
+    run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(fc),
+         "-map", "[v]", "-map", amap, "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}",
+         "-movflags", "+faststart", args.out])
+    if args.keep:
+        o = Path(args.out)
+        Path(o.with_suffix(".words.json")).write_text(
+            json.dumps(words, ensure_ascii=False, indent=1), encoding="utf-8")
+        shutil.copy(ass, o.with_suffix(".ass"))
+    shutil.rmtree(tmp, ignore_errors=True)
+    print("Готово:", args.out)
+
+
+if __name__ == "__main__":
+    main()
