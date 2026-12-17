@@ -90,7 +90,12 @@ def get_words(args, total):
         return json.loads(Path(args.words).read_text(encoding="utf-8"))
     if args.text:
         text = Path(args.text).read_text(encoding="utf-8")
-        tokens = text.split()
+        tokens = []
+        for t in text.split():
+            if tokens and not re.search(r"\w", t):
+                tokens[-1] += " " + t if t not in ",.!?;:…" else t
+            else:
+                tokens.append(t)
         return align_by_pauses(tokens, speech_segments(args.audio, total))
     try:
         return words_whisper(args.audio, args.lang)
@@ -206,9 +211,9 @@ def main():
     p.add_argument("--lang", default="el")
     p.add_argument("--cut", type=float, default=2.4, help="средняя длина сцены, сек")
     p.add_argument("--zoom", type=float, default=0.10, help="сила приближения за сцену")
-    p.add_argument("--char-width", type=float, default=0.52, help="ширина персонажа, доля кадра")
+    p.add_argument("--char-width", type=float, default=0.66, help="ширина персонажа, доля кадра")
     p.add_argument("--font", default="Roboto Black Italic")
-    p.add_argument("--font-size", type=int, default=88)
+    p.add_argument("--font-size", type=int, default=96)
     p.add_argument("--text-y", type=float, default=0.44, help="высота субтитров, доля кадра")
     p.add_argument("--upper", action="store_true", help="субтитры капсом")
     p.add_argument("--out", default="out.mp4")
