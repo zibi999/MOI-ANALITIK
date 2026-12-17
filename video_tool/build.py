@@ -214,22 +214,65 @@ def plan_scenes(chunks, total, n_images, cut):
     return [(times[i], times[i + 1]) for i in range(len(times) - 1)]
 
 
-def render_scene(img, dur, out, zoom, idx, fx=0.5, punches=()):
+MOVES = ["zoom_in", "pan_lr", "tilt_down", "zoom_out", "pan_rl", "diag"]
+
+
+def render_scene(img, dur, out, zoom, idx, fx=0.5, punches=(), move=None):
+    """Каждый кадр считается отдельно (PIL, субпиксельная точность) — плавное
+    заметное движение: наезд, отъезд, панорамы, диагональ; плюс «толчок» на словах."""
+    import math
+    from PIL import Image
     frames = max(1, round(dur * FPS))
-    bump = "".join(f"+0.07*gte(on,{k})*exp(-(on-{k})/9)" for k in punches)
-    # чередуем: приближение к центру / лёгкий сдвиг вверх
-    if idx % 2 == 0:
-        z = f"1+{zoom}*on/{frames}{bump}"
-        y = "ih/2-(ih/zoom/2)"
+    im = Image.open(img).convert("RGB")
+    w0, h0 = im.size
+    # окно 9:16 максимального размера
+    if w0 / h0 > W / H:
+        mh, mw = h0, h0 * W / H
     else:
-        z = f"1.04+{zoom}*on/{frames}{bump}"
-        y = f"(ih-ih/zoom)*(0.6-0.2*on/{frames})"
-    vf = (f"scale={W*2}:{H*2}:force_original_aspect_ratio=increase,crop={W*2}:{H*2}:x=(iw-{W*2})*{fx}:y=(ih-{H*2})/2,"
-          f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='{y}':d={frames}:s={W}x{H}:fps={FPS},"
-          "format=yuv420p")
-    run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(img), "-vf", vf,
-         "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-         "-r", str(FPS), str(out)])
+        mw, mh = w0, w0 * H / W
+    k = min(1.0, (H * 1.6) / mh)  # уменьшаем исходник — быстрее и без потери качества
+    if k < 1:
+        im = im.resize((round(w0 * k), round(h0 * k)), Image.LANCZOS)
+        w0, h0, mw, mh = im.size[0], im.size[1], mw * k, mh * k
+    wide = w0 - mw > 0.35 * mw
+    if move is None:
+        if wide:
+            move = "pan_lr" if idx % 2 == 0 else "pan_rl"
+        else:
+            move = ["zoom_in", "tilt_down", "zoom_out", "diag"][idx % 4]
+    amp = max(zoom, 0.1) * 2.8  # сила движения (по умолчанию ~0.28)
+    ease = lambda t: 0.5 - 0.5 * math.cos(math.pi * t)
+    proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                             "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264",
+                             "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", str(out)],
+                            stdin=subprocess.PIPE)
+    for n in range(frames):
+        t = ease(n / max(1, frames - 1))
+        cx, cy = fx, 0.5
+        if move == "zoom_in":
+            sc = 1.0 - amp * t
+        elif move == "zoom_out":
+            sc = 1.0 - amp + amp * t
+        elif move in ("pan_lr", "pan_rl"):
+            sc = 0.92
+            cx = t if move == "pan_lr" else 1 - t
+        elif move == "tilt_down":
+            sc, cy = 0.78, 0.15 + 0.7 * t
+        else:  # diag
+            sc = 1.0 - amp * 0.8 * t
+            cx, cy = fx - 0.15 + 0.3 * t, 0.65 - 0.3 * t
+        for kf in punches:
+            if n >= kf:
+                sc *= 1 - 0.14 * math.exp(-(n - kf) / 10)
+        ww, hh = mw * sc, mh * sc
+        # cx, cy — доля свободного хода (0..1)
+        x0 = (w0 - ww) * min(max(cx, 0), 1)
+        y0 = (h0 - hh) * min(max(cy, 0), 1)
+        fr = im.resize((W, H), Image.BICUBIC, box=(x0, y0, x0 + ww, y0 + hh))
+        proc.stdin.write(fr.tobytes())
+    proc.stdin.close()
+    if proc.wait() != 0:
+        sys.exit(f"Ошибка рендера сцены {img}")
 
 
 def scenes_from_file(path, words, total, base):
@@ -311,11 +354,11 @@ def main():
         print(f"  (использованы первые {len(scenes)} картин; для более частых склеек уменьшите --cut)")
 
     if args.flash:
-        box = "{\\an7\\pos(0,0)\\bord0\\shad0\\1c&HFFFFFF&\\alpha&H50&\\t(0,160,\\alpha&HFF&)\\p1}"
+        box = "{\\an7\\pos(0,0)\\bord0\\shad0\\1c&HFFFFFF&\\alpha&H10&\\t(0,230,\\alpha&HFF&)\\p1}"
         box += f"m 0 0 l {W} 0 {W} {H} 0 {H}"
         with ass.open("a", encoding="utf-8") as f:
             for a, _ in scenes[1:]:
-                f.write(f"Dialogue: 1,{ass_time(a)},{ass_time(a + 0.2)},Cap,,0,0,0,,{box}\n")
+                f.write(f"Dialogue: 1,{ass_time(a)},{ass_time(a + 0.25)},Cap,,0,0,0,,{box}\n")
     lst = tmp / "list.txt"
     with lst.open("w") as f:
         for i, (a, b) in enumerate(scenes):
