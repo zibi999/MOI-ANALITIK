@@ -129,7 +129,7 @@ def ass_escape(s):
     return s.replace("\\", "").replace("{", "(").replace("}", ")")
 
 
-def build_ass(words, path, font, size, text_y, upper):
+def build_ass(words, path, font, size, text_y, upper, text_x=W // 2):
     YEL, WHT = "&H002ED5FF&", "&H00FFFFFF&"
     lines = [
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}",
@@ -161,7 +161,7 @@ def build_ass(words, path, font, size, text_y, upper):
                                  "\\t(120,200,\\fscx100\\fscy100)}%s" % (col, txt))
                 else:
                     parts.append("{\\c%s\\alpha&H00&\\fscx100\\fscy100}%s" % (col, txt))
-            text = "{\\an5\\pos(%d,%d)}" % (W // 2, text_y) + "\\N".join(parts)
+            text = "{\\an5\\pos(%d,%d)}" % (text_x, text_y) + "\\N".join(parts)
             lines.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Cap,,0,0,0,,{text}")
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return chunks
@@ -216,9 +216,19 @@ def main():
     p.add_argument("--font-size", type=int, default=96)
     p.add_argument("--text-y", type=float, default=0.44, help="высота субтитров, доля кадра")
     p.add_argument("--upper", action="store_true", help="субтитры капсом")
+    p.add_argument("--char-height", type=float, help="высота персонажа, доля кадра (вместо ширины)")
+    p.add_argument("--char-top", type=float, help="верх персонажа, доля кадра (низ уходит за кадр)")
+    p.add_argument("--char-x", type=float, default=0.0, help="сдвиг персонажа по горизонтали, доля кадра")
+    p.add_argument("--texture", action="store_true", help="фактура холста: зерно, виньетка, приглушённые цвета")
+    p.add_argument("--style", choices=["bust", "full"], help="пресет: bust = бюст внизу, full = статуя в полный рост")
     p.add_argument("--out", default="out.mp4")
     p.add_argument("--keep", action="store_true", help="сохранить words.json и subs.ass рядом с out")
     args = p.parse_args()
+    if args.style == "full":
+        args.char_height = args.char_height or 0.80
+        args.char_top = 0.20 if args.char_top is None else args.char_top
+        args.text_y, args.texture = 0.50, True
+        args.font_size = min(args.font_size, 84)
 
     total = duration(args.audio)
     images = sorted(x for x in Path(args.images).iterdir() if x.suffix.lower() in IMG_EXT)
@@ -228,7 +238,8 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="vb_"))
     words = get_words(args, total)
     ass = tmp / "subs.ass"
-    chunks = build_ass(words, ass, args.font, args.font_size, int(H * args.text_y), args.upper)
+    chunks = build_ass(words, ass, args.font, args.font_size, int(H * args.text_y), args.upper,
+                       int(W * (0.5 + args.char_x)))
     scenes = plan_scenes(chunks, total, len(images), args.cut)
     print(f"Длительность {total:.1f} с, слов {len(words)}, сцен {len(scenes)}, картин {len(images)}")
     if len(images) > len(scenes):
@@ -247,11 +258,17 @@ def main():
 
     inputs = ["-i", str(bg), "-i", str(args.audio)]
     fc, vlast, ai = [], "[0:v]", 2
+    if args.texture:
+        fc.append(f"{vlast}eq=saturation=0.82:brightness=-0.04:contrast=1.05,"
+                  "noise=alls=16:allf=t+u,vignette=PI/4.2[vt]")
+        vlast = "[vt]"
     if args.character:
         inputs += ["-i", args.character]
-        cw = int(W * args.char_width)
-        fc.append(f"[{ai}:v]scale={cw}:-1[ch]")
-        fc.append(f"{vlast}[ch]overlay=(W-w)/2:H-h[v1]")
+        size = (f"-1:{int(H * args.char_height)}" if args.char_height
+                else f"{int(W * args.char_width)}:-1")
+        fc.append(f"[{ai}:v]scale={size}[ch]")
+        ypos = f"{int(H * args.char_top)}" if args.char_top is not None else "H-h"
+        fc.append(f"{vlast}[ch]overlay=(W-w)/2+{int(W * args.char_x)}:{ypos}[v1]")
         vlast, ai = "[v1]", ai + 1
     fonts_dir = str(HERE / "fonts")
     fc.append(f"{vlast}ass={ass}:fontsdir={fonts_dir}[v]")
