@@ -56,24 +56,49 @@ def speech_segments(audio, total, noise_db=-35, min_sil=0.18):
 
 
 def align_by_pauses(words, segs):
-    """Раскладывает слова по участкам речи пропорционально длине слов."""
-    weights = [len(w) + 2 for w in words]
-    speech_total = sum(e - s for s, e in segs)
-    k = speech_total / sum(weights)
-
-    def to_real(t):  # время в «склеенной речи» -> реальное время
-        for s, e in segs:
-            if t <= e - s + 1e-9:
-                return s + t
-            t -= e - s
-        return segs[-1][1]
-
-    out, acc = [], 0.0
-    for w, wt in zip(words, weights):
-        a, b = acc, acc + wt * k
-        out.append({"w": w, "start": round(to_real(a + 1e-6), 3),
-                    "end": round(to_real(b), 3)})
-        acc = b
+    """Разбивает слова на группы по участкам речи (динамическое программирование:
+    длина группы ~ длине участка, паузы предпочтительно после знаков препинания),
+    внутри участка раскладывает слова пропорционально длине."""
+    import math
+    weights = [len(re.sub(r"\W", "", w)) + 1.5 for w in words]
+    N, S = len(words), len(segs)
+    if S > N:
+        segs = sorted(sorted(segs, key=lambda x: x[1] - x[0])[-N:])
+        S = N
+    k = sum(e - s for s, e in segs) / sum(weights)
+    pre = [0.0]
+    for w in weights:
+        pre.append(pre[-1] + w)
+    punct = [bool(re.search(r"[.,!?;:…»·]$", w)) for w in words]
+    INF = float("inf")
+    dp = [[INF] * (N + 1) for _ in range(S + 1)]
+    bk = [[0] * (N + 1) for _ in range(S + 1)]
+    dp[0][0] = 0.0
+    for j in range(1, S + 1):
+        seg_d = max(segs[j - 1][1] - segs[j - 1][0], 0.05)
+        for i in range(j, N - (S - j) + 1):
+            pen = 0.0 if (i == N or punct[i - 1]) else 0.35
+            for t in range(j - 1, i):
+                if dp[j - 1][t] == INF:
+                    continue
+                exp_d = (pre[i] - pre[t]) * k
+                c = dp[j - 1][t] + math.log(exp_d / seg_d) ** 2 + pen
+                if c < dp[j][i]:
+                    dp[j][i], bk[j][i] = c, t
+    bounds, i = [], N
+    for j in range(S, 0, -1):
+        t = bk[j][i]
+        bounds.append((t, i))
+        i = t
+    bounds.reverse()
+    out = []
+    for (a, b), (ss, se) in zip(bounds, segs):
+        tot = pre[b] - pre[a]
+        acc = ss
+        for idx in range(a, b):
+            d = (se - ss) * weights[idx] / tot
+            out.append({"w": words[idx], "start": round(acc, 3), "end": round(acc + d, 3)})
+            acc += d
     return out
 
 
@@ -198,6 +223,28 @@ def render_scene(img, dur, out, zoom, idx):
          "-r", str(FPS), str(out)])
 
 
+def scenes_from_file(path, words, total, base):
+    """Строки файла: <первые слова сцены> | <картинка>. Слова ищутся по порядку."""
+    norm = lambda x: re.sub(r"[^\w]", "", x.lower())
+    wn = [norm(w["w"]) for w in words]
+    starts, imgs, pos = [], [], 0
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if "|" not in line:
+            continue
+        phrase, img = [x.strip() for x in line.split("|", 1)]
+        pw = [norm(x) for x in phrase.split() if norm(x)]
+        for i in range(pos, len(wn) - len(pw) + 1):
+            if wn[i:i + len(pw)] == pw:
+                break
+        else:
+            sys.exit(f"В тексте не найдено начало сцены: {phrase}")
+        starts.append(0.0 if not starts else words[i]["start"])
+        imgs.append(Path(base) / img)
+        pos = i + len(pw)
+    times = starts + [total]
+    return [(times[j], times[j + 1]) for j in range(len(starts))], imgs
+
+
 # ---------------------------------------------------------------- main
 def main():
     p = argparse.ArgumentParser()
@@ -217,6 +264,7 @@ def main():
     p.add_argument("--text-y", type=float, default=0.44, help="высота субтитров, доля кадра")
     p.add_argument("--upper", action="store_true", help="субтитры капсом")
     p.add_argument("--char-height", type=float, help="высота персонажа, доля кадра (вместо ширины)")
+    p.add_argument("--scenes", help="раскадровка: строки «первые слова | картинка»")
     p.add_argument("--char-top", type=float, help="верх персонажа, доля кадра (низ уходит за кадр)")
     p.add_argument("--char-x", type=float, default=0.0, help="сдвиг персонажа по горизонтали, доля кадра")
     p.add_argument("--texture", action="store_true", help="фактура холста: зерно, виньетка, приглушённые цвета")
@@ -240,7 +288,10 @@ def main():
     ass = tmp / "subs.ass"
     chunks = build_ass(words, ass, args.font, args.font_size, int(H * args.text_y), args.upper,
                        int(W * (0.5 + args.char_x)))
-    scenes = plan_scenes(chunks, total, len(images), args.cut)
+    if args.scenes:
+        scenes, images = scenes_from_file(args.scenes, words, total, args.images)
+    else:
+        scenes = plan_scenes(chunks, total, len(images), args.cut)
     print(f"Длительность {total:.1f} с, слов {len(words)}, сцен {len(scenes)}, картин {len(images)}")
     if len(images) > len(scenes):
         print(f"  (использованы первые {len(scenes)} картин; для более частых склеек уменьшите --cut)")
@@ -278,7 +329,7 @@ def main():
         fc.append(f"[{ai}:a]volume={args.music_volume}[m];[1:a][m]amix=inputs=2:duration=first:normalize=0[a]")
         amap = "[a]"
     run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", ";".join(fc),
-         "-map", "[v]", "-map", amap, "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+         "-map", "[v]", "-map", amap, "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-maxrate", "9M", "-bufsize", "18M",
          "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}",
          "-movflags", "+faststart", args.out])
     if args.keep:
