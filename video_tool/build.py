@@ -121,7 +121,12 @@ def get_words(args, total):
                 tokens[-1] += " " + t if t not in ",.!?;:…" else t
             else:
                 tokens.append(t)
-        return align_by_pauses(tokens, speech_segments(args.audio, total))
+        emph = [t.strip("«»\"'.,!?;:…").startswith("*") or "*" in t for t in tokens]
+        tokens = [t.replace("*", "") for t in tokens]
+        words = align_by_pauses(tokens, speech_segments(args.audio, total))
+        for w, e in zip(words, emph):
+            w["e"] = e
+        return words
     try:
         return words_whisper(args.audio, args.lang)
     except Exception as e:  # noqa
@@ -155,7 +160,7 @@ def ass_escape(s):
 
 
 def build_ass(words, path, font, size, text_y, upper, text_x=W // 2):
-    YEL, WHT = "&H002ED5FF&", "&H00FFFFFF&"
+    YEL, WHT, RED = "&H002ED5FF&", "&H00FFFFFF&", "&H003A3AFF&"
     lines = [
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}",
         "WrapStyle: 2", "", "[V4+ Styles]",
@@ -180,12 +185,15 @@ def build_ass(words, path, font, size, text_y, upper, text_x=W // 2):
             for j, x in enumerate(ch[:wi + 1]):
                 txt = ass_escape(x["w"].upper() if upper else x["w"])
                 col = YEL if j == wi else WHT
+                big = 125 if x.get("e") else 100
+                if x.get("e"):
+                    col = RED
                 if j == wi:  # новое слово: «выпрыгивает» и проявляется
                     parts.append("{\\c%s\\alpha&HFF&\\fscx70\\fscy70"
-                                 "\\t(0,120,\\alpha&H00&\\fscx105\\fscy105)"
-                                 "\\t(120,200,\\fscx100\\fscy100)}%s" % (col, txt))
+                                 "\\t(0,120,\\alpha&H00&\\fscx%d\\fscy%d)"
+                                 "\\t(120,200,\\fscx%d\\fscy%d)}%s" % (col, big + 8, big + 8, big, big, txt))
                 else:
-                    parts.append("{\\c%s\\alpha&H00&\\fscx100\\fscy100}%s" % (col, txt))
+                    parts.append("{\\c%s\\alpha&H00&\\fscx%d\\fscy%d}%s" % (col, big, big, txt))
             text = "{\\an5\\pos(%d,%d)}" % (text_x, text_y) + "\\N".join(parts)
             lines.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Cap,,0,0,0,,{text}")
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -206,14 +214,15 @@ def plan_scenes(chunks, total, n_images, cut):
     return [(times[i], times[i + 1]) for i in range(len(times) - 1)]
 
 
-def render_scene(img, dur, out, zoom, idx, fx=0.5):
+def render_scene(img, dur, out, zoom, idx, fx=0.5, punches=()):
     frames = max(1, round(dur * FPS))
+    bump = "".join(f"+0.07*gte(on,{k})*exp(-(on-{k})/9)" for k in punches)
     # чередуем: приближение к центру / лёгкий сдвиг вверх
     if idx % 2 == 0:
-        z = f"1+{zoom}*on/{frames}"
+        z = f"1+{zoom}*on/{frames}{bump}"
         y = "ih/2-(ih/zoom/2)"
     else:
-        z = f"1.04+{zoom}*on/{frames}"
+        z = f"1.04+{zoom}*on/{frames}{bump}"
         y = f"(ih-ih/zoom)*(0.6-0.2*on/{frames})"
     vf = (f"scale={W*2}:{H*2}:force_original_aspect_ratio=increase,crop={W*2}:{H*2}:x=(iw-{W*2})*{fx}:y=(ih-{H*2})/2,"
           f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='{y}':d={frames}:s={W}x{H}:fps={FPS},"
@@ -269,6 +278,8 @@ def main():
     p.add_argument("--scenes", help="раскадровка: строки «первые слова | картинка»")
     p.add_argument("--char-top", type=float, help="верх персонажа, доля кадра (низ уходит за кадр)")
     p.add_argument("--char-x", type=float, default=0.0, help="сдвиг персонажа по горизонтали, доля кадра")
+    p.add_argument("--punch", action="store_true", help="толчок камеры на словах *в звёздочках*")
+    p.add_argument("--flash", action="store_true", help="белая вспышка на склейках")
     p.add_argument("--texture", action="store_true", help="фактура холста: зерно, виньетка, приглушённые цвета")
     p.add_argument("--style", choices=["bust", "full"], help="пресет: bust = бюст внизу, full = статуя в полный рост")
     p.add_argument("--out", default="out.mp4")
@@ -299,11 +310,19 @@ def main():
     if len(images) > len(scenes):
         print(f"  (использованы первые {len(scenes)} картин; для более частых склеек уменьшите --cut)")
 
+    if args.flash:
+        box = "{\\an7\\pos(0,0)\\bord0\\shad0\\1c&HFFFFFF&\\alpha&H50&\\t(0,160,\\alpha&HFF&)\\p1}"
+        box += f"m 0 0 l {W} 0 {W} {H} 0 {H}"
+        with ass.open("a", encoding="utf-8") as f:
+            for a, _ in scenes[1:]:
+                f.write(f"Dialogue: 1,{ass_time(a)},{ass_time(a + 0.2)},Cap,,0,0,0,,{box}\n")
     lst = tmp / "list.txt"
     with lst.open("w") as f:
         for i, (a, b) in enumerate(scenes):
             seg = tmp / f"s{i:03d}.mp4"
-            render_scene(images[i], b - a, seg, args.zoom, i, fxs[i] if fxs else 0.5)
+            pk = [round((w["start"] - a) * FPS) for w in words
+                  if args.punch and w.get("e") and a <= w["start"] < b - 0.2]
+            render_scene(images[i], b - a, seg, args.zoom, i, fxs[i] if fxs else 0.5, pk)
             f.write(f"file '{seg}'\n")
             print(f"  сцена {i+1}/{len(scenes)}: {a:5.1f}-{b:5.1f}  {images[i].name}")
     bg = tmp / "bg.mp4"
