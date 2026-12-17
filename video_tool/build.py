@@ -206,7 +206,7 @@ def plan_scenes(chunks, total, n_images, cut):
     return [(times[i], times[i + 1]) for i in range(len(times) - 1)]
 
 
-def render_scene(img, dur, out, zoom, idx):
+def render_scene(img, dur, out, zoom, idx, fx=0.5):
     frames = max(1, round(dur * FPS))
     # чередуем: приближение к центру / лёгкий сдвиг вверх
     if idx % 2 == 0:
@@ -215,7 +215,7 @@ def render_scene(img, dur, out, zoom, idx):
     else:
         z = f"1.04+{zoom}*on/{frames}"
         y = f"(ih-ih/zoom)*(0.6-0.2*on/{frames})"
-    vf = (f"scale={W*2}:{H*2}:force_original_aspect_ratio=increase,crop={W*2}:{H*2},"
+    vf = (f"scale={W*2}:{H*2}:force_original_aspect_ratio=increase,crop={W*2}:{H*2}:x=(iw-{W*2})*{fx}:y=(ih-{H*2})/2,"
           f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='{y}':d={frames}:s={W}x{H}:fps={FPS},"
           "format=yuv420p")
     run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", str(img), "-vf", vf,
@@ -227,11 +227,13 @@ def scenes_from_file(path, words, total, base):
     """Строки файла: <первые слова сцены> | <картинка>. Слова ищутся по порядку."""
     norm = lambda x: re.sub(r"[^\w]", "", x.lower())
     wn = [norm(w["w"]) for w in words]
-    starts, imgs, pos = [], [], 0
+    starts, imgs, pos, fxs = [], [], 0, []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if "|" not in line:
             continue
-        phrase, img = [x.strip() for x in line.split("|", 1)]
+        parts = [x.strip() for x in line.split("|")]
+        phrase, img = parts[0], parts[1]
+        fxs.append(float(parts[2]) if len(parts) > 2 and parts[2] else 0.5)
         pw = [norm(x) for x in phrase.split() if norm(x)]
         for i in range(pos, len(wn) - len(pw) + 1):
             if wn[i:i + len(pw)] == pw:
@@ -242,7 +244,7 @@ def scenes_from_file(path, words, total, base):
         imgs.append(Path(base) / img)
         pos = i + len(pw)
     times = starts + [total]
-    return [(times[j], times[j + 1]) for j in range(len(starts))], imgs
+    return [(times[j], times[j + 1]) for j in range(len(starts))], imgs, fxs
 
 
 # ---------------------------------------------------------------- main
@@ -289,8 +291,9 @@ def main():
     chunks = build_ass(words, ass, args.font, args.font_size, int(H * args.text_y), args.upper,
                        int(W * (0.5 + args.char_x)))
     if args.scenes:
-        scenes, images = scenes_from_file(args.scenes, words, total, args.images)
+        scenes, images, fxs = scenes_from_file(args.scenes, words, total, args.images)
     else:
+        fxs = None
         scenes = plan_scenes(chunks, total, len(images), args.cut)
     print(f"Длительность {total:.1f} с, слов {len(words)}, сцен {len(scenes)}, картин {len(images)}")
     if len(images) > len(scenes):
@@ -300,7 +303,7 @@ def main():
     with lst.open("w") as f:
         for i, (a, b) in enumerate(scenes):
             seg = tmp / f"s{i:03d}.mp4"
-            render_scene(images[i], b - a, seg, args.zoom, i)
+            render_scene(images[i], b - a, seg, args.zoom, i, fxs[i] if fxs else 0.5)
             f.write(f"file '{seg}'\n")
             print(f"  сцена {i+1}/{len(scenes)}: {a:5.1f}-{b:5.1f}  {images[i].name}")
     bg = tmp / "bg.mp4"
@@ -310,8 +313,8 @@ def main():
     inputs = ["-i", str(bg), "-i", str(args.audio)]
     fc, vlast, ai = [], "[0:v]", 2
     if args.texture:
-        fc.append(f"{vlast}eq=saturation=0.82:brightness=-0.04:contrast=1.05,"
-                  "noise=alls=16:allf=t+u,vignette=PI/4.2[vt]")
+        fc.append(f"{vlast}eq=saturation=0.85:contrast=1.04,"
+                  "noise=alls=16:allf=t+u[vt]")
         vlast = "[vt]"
     if args.character:
         inputs += ["-i", args.character]
