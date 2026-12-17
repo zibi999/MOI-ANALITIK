@@ -159,7 +159,47 @@ def ass_escape(s):
     return s.replace("\\", "").replace("{", "(").replace("}", ")")
 
 
-def build_ass(words, path, font, size, text_y, upper, text_x=W // 2):
+def tiktok_events(words, text_x, text_y, upper, size):
+    """Стиль 7: по одному слову (короткие слова склеиваются со следующим),
+    круглый толстый шрифт, белые буквы, цветная обводка — цвет меняется на каждой
+    фразе; слово падает сверху с отскоком; ключевые слова жёлтые и крупнее."""
+    palette = ["&H008B3DFF&", "&H00FFD100&", "&H0084DC3D&", "&H00008AFF&", "&H00FF5C9B&"]
+    units, cur, phrase, ph_of = [], [], 0, []
+    for w in words:
+        cur.append(w)
+        letters = len(re.sub(r"\W", "", w["w"]))
+        if letters > 2 or re.search(r"[.,!?;:…»]$", w["w"]):
+            units.append(cur)
+            ph_of.append(phrase)
+            cur = []
+        if re.search(r"[.,!?;:…»]$", w["w"]):
+            phrase += 1
+    if cur:
+        units.append(cur)
+        ph_of.append(phrase)
+    out = []
+    for i, u in enumerate(units):
+        st = u[0]["start"]
+        en = units[i + 1][0]["start"] if i + 1 < len(units) else u[-1]["end"] + 0.6
+        en = min(en, u[-1]["end"] + 0.7)
+        if en - st < 0.04:
+            continue
+        col = palette[ph_of[i] % len(palette)]
+        txt_parts = []
+        for x in u:
+            t = ass_escape(x["w"].upper() if upper else x["w"])
+            if x.get("e"):
+                txt_parts.append("{\\c&H0000E1FF&\\fscx130\\fscy130}%s{\\c&H00FFFFFF&\\fscx100\\fscy100}" % t)
+            else:
+                txt_parts.append(t)
+        anim = ("{\\an5\\move(%d,%d,%d,%d,0,130)\\fad(60,0)\\bord9\\shad4\\3c%s\\4c&H80000000&"
+                "\\t(130,190,\\fscx112\\fscy88)\\t(190,260,\\fscx100\\fscy100)}"
+                % (text_x, text_y - 90, text_x, text_y, col))
+        out.append(f"Dialogue: 0,{ass_time(st)},{ass_time(en)},Cap,,0,0,0,,{anim}{' '.join(txt_parts)}")
+    return out
+
+
+def build_ass(words, path, font, size, text_y, upper, text_x=W // 2, sub_style="classic"):
     YEL, WHT, RED = "&H002ED5FF&", "&H00FFFFFF&", "&H003A3AFF&"
     lines = [
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}",
@@ -173,6 +213,10 @@ def build_ass(words, path, font, size, text_y, upper, text_x=W // 2):
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     chunks = chunk_words(words)
+    if sub_style == "tiktok":
+        lines += tiktok_events(words, text_x, text_y, upper, size)
+        Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return chunks
     for ci, ch in enumerate(chunks):
         chunk_end = chunks[ci + 1][0]["start"] if ci + 1 < len(chunks) else ch[-1]["end"] + 0.6
         chunk_end = min(chunk_end, ch[-1]["end"] + 0.8)
@@ -321,6 +365,8 @@ def main():
     p.add_argument("--scenes", help="раскадровка: строки «первые слова | картинка»")
     p.add_argument("--char-top", type=float, help="верх персонажа, доля кадра (низ уходит за кадр)")
     p.add_argument("--char-x", type=float, default=0.0, help="сдвиг персонажа по горизонтали, доля кадра")
+    p.add_argument("--sub-style", default="classic", choices=["classic", "tiktok"],
+                   help="стиль субтитров: classic (столбик, жёлтое текущее слово) или tiktok (стиль 7)")
     p.add_argument("--punch", action="store_true", help="толчок камеры на словах *в звёздочках*")
     p.add_argument("--flash", action="store_true", help="белая вспышка на склейках")
     p.add_argument("--texture", action="store_true", help="фактура холста: зерно, виньетка, приглушённые цвета")
@@ -328,6 +374,8 @@ def main():
     p.add_argument("--out", default="out.mp4")
     p.add_argument("--keep", action="store_true", help="сохранить words.json и subs.ass рядом с out")
     args = p.parse_args()
+    if args.sub_style == "tiktok" and args.font == "Roboto Black Italic":
+        args.font = "Rounded Mplus 1c Black"
     if args.style == "full":
         args.char_height = args.char_height or 0.80
         args.char_top = 0.20 if args.char_top is None else args.char_top
@@ -343,7 +391,7 @@ def main():
     words = get_words(args, total)
     ass = tmp / "subs.ass"
     chunks = build_ass(words, ass, args.font, args.font_size, int(H * args.text_y), args.upper,
-                       int(W * (0.5 + args.char_x)))
+                       int(W * (0.5 + args.char_x)), args.sub_style)
     if args.scenes:
         scenes, images, fxs = scenes_from_file(args.scenes, words, total, args.images)
     else:
