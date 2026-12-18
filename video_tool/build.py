@@ -155,6 +155,12 @@ def ass_time(t):
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
+def greek_upper(s):
+    import unicodedata
+    u = unicodedata.normalize("NFD", s.upper())
+    return unicodedata.normalize("NFC", "".join(c for c in u if c not in "\u0301\u0308\u0342"))
+
+
 def ass_escape(s):
     return s.replace("\\", "").replace("{", "(").replace("}", ")")
 
@@ -187,7 +193,7 @@ def _tiktok_events_unused(words, text_x, text_y, upper, size):
         col = palette[ph_of[i] % len(palette)]
         txt_parts = []
         for x in u:
-            t = ass_escape(x["w"].upper() if upper else x["w"])
+            t = ass_escape(greek_upper(x["w"]) if upper else x["w"])
             if x.get("e"):
                 txt_parts.append("{\\c&H0000E1FF&\\fscx130\\fscy130}%s{\\c&H00FFFFFF&\\fscx100\\fscy100}" % t)
             else:
@@ -223,7 +229,7 @@ def build_ass(words, path, font, size, text_y, upper, text_x=W // 2, sub_style="
                 continue
             parts = []
             for j, x in enumerate(ch[:wi + 1]):
-                txt = ass_escape(x["w"].upper() if upper else x["w"])
+                txt = ass_escape(greek_upper(x["w"]) if upper else x["w"])
                 col = YEL if j == wi else WHT
                 big = 125 if x.get("e") else 100
                 if x.get("e"):
@@ -326,13 +332,14 @@ def scenes_from_file(path, words, total, base):
     """Строки файла: <первые слова сцены> | <картинка>. Слова ищутся по порядку."""
     norm = lambda x: re.sub(r"[^\w]", "", x.lower())
     wn = [norm(w["w"]) for w in words]
-    starts, imgs, pos, fxs = [], [], 0, []
+    starts, imgs, pos, fxs, moves = [], [], 0, [], []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if "|" not in line:
             continue
         parts = [x.strip() for x in line.split("|")]
         phrase, img = parts[0], parts[1]
         fxs.append(float(parts[2]) if len(parts) > 2 and parts[2] else 0.5)
+        moves.append(parts[3] if len(parts) > 3 and parts[3] else None)
         pw = [norm(x) for x in phrase.split() if norm(x)]
         for i in range(pos, len(wn) - len(pw) + 1):
             if wn[i:i + len(pw)] == pw:
@@ -343,7 +350,49 @@ def scenes_from_file(path, words, total, base):
         imgs.append(Path(base) / img)
         pos = i + len(pw)
     times = starts + [total]
-    return [(times[j], times[j + 1]) for j in range(len(starts))], imgs, fxs
+    return [(times[j], times[j + 1]) for j in range(len(starts))], imgs, fxs, moves
+
+
+def make_dust(total, out, n=70, seed=7):
+    """Пыль/частицы в воздухе: мягкие светлые точки медленно плывут вверх и мерцают.
+    Рисуется на чёрном в 540x960, потом накладывается режимом «экран» (только осветляет)."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    w, h = W // 2, H // 2
+    frames = int(total * FPS) + 2
+    x = rng.uniform(0, w, n); y = rng.uniform(0, h, n)
+    vx = rng.uniform(-6, 6, n) / FPS; vy = -rng.uniform(8, 30, n) / FPS
+    r = rng.uniform(1.0, 3.2, n); br = rng.uniform(0.35, 1.0, n)
+    ph = rng.uniform(0, 6.28, n); fr = rng.uniform(0.3, 1.2, n)
+    sprites = {}
+    def sprite(rad):
+        k = round(rad * 2) / 2
+        if k not in sprites:
+            R = int(k * 3) + 1
+            yy, xx = np.mgrid[-R:R + 1, -R:R + 1]
+            sprites[k] = np.exp(-(xx ** 2 + yy ** 2) / (2 * (k ** 2)))
+        return sprites[k]
+    proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray",
+                             "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-c:v", "libx264",
+                             "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(out)],
+                            stdin=subprocess.PIPE)
+    for f in range(frames):
+        img = np.zeros((h, w), np.float32)
+        a = br * (0.55 + 0.45 * np.sin(ph + f / FPS * fr * 6.28))
+        for i in range(n):
+            sp = sprite(r[i]); R = sp.shape[0] // 2
+            cx, cy = int(x[i]), int(y[i])
+            x0, x1, y0, y1 = max(cx - R, 0), min(cx + R + 1, w), max(cy - R, 0), min(cy + R + 1, h)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            img[y0:y1, x0:x1] += sp[y0 - cy + R:y1 - cy + R, x0 - cx + R:x1 - cx + R] * a[i] * 200
+        x += vx + 0.15 * np.sin(f / FPS + ph) / FPS * 10
+        y += vy
+        y[y < -5] += h + 10
+        x %= w
+        proc.stdin.write(np.clip(img, 0, 255).astype(np.uint8).tobytes())
+    proc.stdin.close()
+    proc.wait()
 
 
 # ---------------------------------------------------------------- main
@@ -370,6 +419,10 @@ def main():
     p.add_argument("--char-x", type=float, default=0.0, help="сдвиг персонажа по горизонтали, доля кадра")
     p.add_argument("--sub-style", default="classic", choices=["classic", "tiktok"],
                    help="стиль субтитров: classic (столбик, жёлтое текущее слово) или tiktok (стиль 7)")
+    p.add_argument("--dust", action="store_true", help="пыль/частицы в воздухе")
+    p.add_argument("--progress", action="store_true", help="полоса прогресса внизу")
+    p.add_argument("--hook", help="крупный заголовок-хук сверху в начале")
+    p.add_argument("--hook-dur", type=float, default=2.5)
     p.add_argument("--punch", action="store_true", help="толчок камеры на словах *в звёздочках*")
     p.add_argument("--flash", action="store_true", help="белая вспышка на склейках")
     p.add_argument("--texture", action="store_true", help="фактура холста: зерно, виньетка, приглушённые цвета")
@@ -396,9 +449,9 @@ def main():
     chunks = build_ass(words, ass, args.font, args.font_size, int(H * args.text_y), args.upper,
                        int(W * (0.5 + args.char_x)), args.sub_style)
     if args.scenes:
-        scenes, images, fxs = scenes_from_file(args.scenes, words, total, args.images)
+        scenes, images, fxs, moves = scenes_from_file(args.scenes, words, total, args.images)
     else:
-        fxs = None
+        fxs, moves = None, None
         scenes = plan_scenes(chunks, total, len(images), args.cut)
     print(f"Длительность {total:.1f} с, слов {len(words)}, сцен {len(scenes)}, картин {len(images)}")
     if len(images) > len(scenes):
@@ -416,7 +469,8 @@ def main():
             seg = tmp / f"s{i:03d}.mp4"
             pk = [round((w["start"] - a) * FPS) for w in words
                   if args.punch and w.get("e") and a <= w["start"] < b - 0.2]
-            render_scene(images[i], b - a, seg, args.zoom, i, fxs[i] if fxs else 0.5, pk)
+            render_scene(images[i], b - a, seg, args.zoom, i, fxs[i] if fxs else 0.5, pk,
+                         moves[i] if moves else None)
             f.write(f"file '{seg}'\n")
             print(f"  сцена {i+1}/{len(scenes)}: {a:5.1f}-{b:5.1f}  {images[i].name}")
     bg = tmp / "bg.mp4"
@@ -429,6 +483,13 @@ def main():
         fc.append(f"{vlast}eq=saturation=0.85:contrast=1.04,"
                   "noise=alls=16:allf=t+u[vt]")
         vlast = "[vt]"
+    if args.dust:
+        dust = tmp / "dust.mp4"
+        make_dust(total, dust)
+        inputs += ["-i", str(dust)]
+        fc.append(f"[{ai}:v]scale={W}:{H},format=gbrp[du];{vlast}format=gbrp[bgr];"
+                  f"[bgr][du]blend=all_mode=screen:all_opacity=0.9,format=yuv420p[vd]")
+        vlast, ai = "[vd]", ai + 1
     if args.character:
         inputs += ["-i", args.character]
         size = (f"-1:{int(H * args.char_height)}" if args.char_height
@@ -437,6 +498,17 @@ def main():
         ypos = f"{int(H * args.char_top)}" if args.char_top is not None else "H-h"
         fc.append(f"{vlast}[ch]overlay=(W-w)/2+{int(W * args.char_x)}:{ypos}[v1]")
         vlast, ai = "[v1]", ai + 1
+    if args.progress:
+        inputs += ["-f", "lavfi", "-i", f"color=c=0xFFD52E:s={W}x10:r={FPS}:d={total + 1:.2f}"]
+        fc.append(f"{vlast}[{ai}:v]overlay=x='-w+w*t/{total:.3f}':y=H-10:shortest=1[vp]")
+        vlast, ai = "[vp]", ai + 1
+    if args.hook:
+        hk = ("{\\an8\\pos(%d,%d)\\fs%d\\bord8\\shad3\\fscx60\\fscy60\\alpha&HFF&"
+              "\\t(0,180,\\fscx106\\fscy106\\alpha&H00&)\\t(180,280,\\fscx100\\fscy100)"
+              "\\fad(0,250)}%s") % (W // 2, int(H * 0.12), int(args.font_size * 1.45),
+                                     ass_escape(greek_upper(args.hook)))
+        with ass.open("a", encoding="utf-8") as f:
+            f.write(f"Dialogue: 2,{ass_time(0)},{ass_time(args.hook_dur)},Cap,,0,0,0,,{hk}\n")
     fonts_dir = str(HERE / "fonts")
     fc.append(f"{vlast}ass={ass}:fontsdir={fonts_dir}[v]")
     amap = "1:a"
