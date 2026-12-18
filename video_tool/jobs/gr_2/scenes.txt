@@ -14,6 +14,6 @@
 Αλλά η | aic8969__Édouard_Manet_Beggar_with_Oysters_Philosopher_.jpg | 0.5
 δεν χτίζεται | aic72190__Karel_van_der_Pluym_An_Old_Man_in_a_Fur_Cap.jpg | 0.5
 Χτίζεται μόνο | aic895__Adolphe_Schreyer_Man_with_Lance_Riding_through_the_Snow.jpg | 0.45
-αποτυγχάνεις | William-Adolphe_Bouguereau_(1825-1905)_-_Dante_And_Virgil_In_Hell_(1850).jpg | 0.5
+αποτυγχάνεις | aic93394__Hippolyte_Bellangé_Battle_Scene.jpg | 0.5
 σηκώνεσαι | aic95183__Édouard_Manet_Beggar_with_a_Duffle_Coat_Philosopher_.jpg | 0.5
 ότι δεν έπαθες | Jan_Vermeer_-_The_Art_of_Painting_-_Google_Art_Project.jpg | 0.6

@@ -159,7 +159,7 @@ def ass_escape(s):
     return s.replace("\\", "").replace("{", "(").replace("}", ")")
 
 
-def tiktok_events(words, text_x, text_y, upper, size):
+def _tiktok_events_unused(words, text_x, text_y, upper, size):
     """Стиль 7: по одному слову (короткие слова склеиваются со следующим),
     круглый толстый шрифт, белые буквы, цветная обводка — цвет меняется на каждой
     фразе; слово падает сверху с отскоком; ключевые слова жёлтые и крупнее."""
@@ -213,10 +213,6 @@ def build_ass(words, path, font, size, text_y, upper, text_x=W // 2, sub_style="
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     chunks = chunk_words(words)
-    if sub_style == "tiktok":
-        lines += tiktok_events(words, text_x, text_y, upper, size)
-        Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return chunks
     for ci, ch in enumerate(chunks):
         chunk_end = chunks[ci + 1][0]["start"] if ci + 1 < len(chunks) else ch[-1]["end"] + 0.6
         chunk_end = min(chunk_end, ch[-1]["end"] + 0.8)
@@ -232,7 +228,14 @@ def build_ass(words, path, font, size, text_y, upper, text_x=W // 2, sub_style="
                 big = 125 if x.get("e") else 100
                 if x.get("e"):
                     col = RED
-                if j == wi:  # новое слово: «выпрыгивает» и проявляется
+                if j == wi and sub_style == "tiktok":  # новое слово падает сверху с отскоком
+                    parts.append("{\\c%s\\alpha&HFF&\\fscx%d\\fscy%d\\frz0\\fry0"
+                                 "\\t(0,60,\\alpha&H00&)"
+                                 "\\t(0,120,\\fscx%d\\fscy%d)"
+                                 "\\t(120,180,\\fscx%d\\fscy%d)"
+                                 "\\t(180,250,\\fscx%d\\fscy%d)}%s"
+                                 % (col, big, big * 160 // 100, big + 6, big - 14, big - 6, big + 10, big, big, txt))
+                elif j == wi:  # новое слово: «выпрыгивает» и проявляется
                     parts.append("{\\c%s\\alpha&HFF&\\fscx70\\fscy70"
                                  "\\t(0,120,\\alpha&H00&\\fscx%d\\fscy%d)"
                                  "\\t(120,200,\\fscx%d\\fscy%d)}%s" % (col, big + 8, big + 8, big, big, txt))
