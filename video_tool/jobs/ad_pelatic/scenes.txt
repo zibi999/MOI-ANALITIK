@@ -1,9 +1,13 @@
-Οι πελάτες | aic896__Constant_Troyon_The_Road_to_Market.jpg | 0.5 | zoom_in
-Σε βρίσκουν | aic69287__Jacques_Emile_Blanche_The_Traveler.jpg | 0.5 | zoom_out
-Χωρίς | aic4428__Gustave_Courbet_Mère_Grégoire.jpg | 0.5 | diag
-Η pelatic.gr | aic110661__Frédéric_Bazille_Self_Portrait.jpg | 0.5 | zoom_in
-που φέρνουν | aic14572__Hilaire_Germain_Edgar_Degas_The_Millinery_Shop.jpg | 0.5 |
-Μοντέρνες | aic22475__Pietro_Labruzzi_Portrait_of_the_Architect_Giuseppe_Valadier.jpg | 0.5 | zoom_in
-Όμορφες | aic109487__Joachim_Beuckelaer_Portrait_of_a_Young_Woman.jpg | 0.5 | zoom_out
-Δικές | aic93780__Cosmo_Alexander_Alexander_Grant.jpg | 0.5 | tilt_down
-Γράψε | aic11__Walter_Shirlaw_Self_Portrait.jpg | 0.5 | zoom_in
+Κάνε share | aic15708__Sir_Henry_Raeburn_Portrait_of_a_Man_with_Gray_Hair.jpg | 0.5 | zoom_in
+Σε ψάχνουν | aic69287__Jacques_Emile_Blanche_The_Traveler.jpg | 0.5 | zoom_in
+αλλά βρίσκουν | aic896__Constant_Troyon_The_Road_to_Market.jpg | 0.5 | zoom_out
+Το τηλέφωνο | aic4428__Gustave_Courbet_Mère_Grégoire.jpg | 0.5 | diag
+Η Pelatic | aic110661__Frédéric_Bazille_Self_Portrait.jpg | 0.5 | zoom_in
+Ιστοσελίδες | aic22475__Pietro_Labruzzi_Portrait_of_the_Architect_Giuseppe_Valadier.jpg | 0.5 | zoom_in
+E-shop | aic14572__Hilaire_Germain_Edgar_Degas_The_Millinery_Shop.jpg | 0.5 |
+Online | aic109487__Joachim_Beuckelaer_Portrait_of_a_Young_Woman.jpg | 0.5 | zoom_out
+Google Business | aic93780__Cosmo_Alexander_Alexander_Grant.jpg | 0.5 | tilt_down
+Αυτοματισμοί | aic4081__Giovanni_Battista_Moroni_Gian_Lodovico_Madruzzo.jpg | 0.5 | zoom_in
+Ιστοσελίδα από | aic79765__John_Wollaston_Portrait_of_a_Woman.jpg | 0.5 | zoom_out
+Έτοιμη | aic110869__Flemish_Portrait_of_a_Woman.jpg | 0.5 | zoom_in
+Δωρεάν | aic11__Walter_Shirlaw_Self_Portrait.jpg | 0.5 | zoom_in
