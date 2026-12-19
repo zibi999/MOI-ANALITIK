@@ -6,8 +6,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from pictogram import (W, FLOOR, WHITE, GOLD, DIM, figure, dashed, floor_line, icon, ring,
+import pictogram as pg
+from pictogram import (W, FLOOR, figure, dashed, floor_line, icon, ring,
                        prog, back_out, ease_out, clamp, render, burn_subs)
+
+THEME = "vase"
+pg.set_theme(THEME)
+WHITE, GOLD, DIM = pg.WHITE, pg.GOLD, pg.DIM
 
 TOTAL = 25.0
 CUTS = [0, 3.95, 8.4, 11.0, 12.6, 17.9, 21.8, TOTAL]
@@ -24,12 +29,12 @@ def mix(a, b, k):
 
 
 def head_y():
-    return FLOOR - 96 - 50
+    return FLOOR - 146 * pg.FIG
 
 
 # ------------------------------------------------------------ сцены
 def s1(dr, t, ox):  # Κάνε share στον φίλο που δεν έχει μπει ακόμα στη σωστή ψηφιακή εποχή
-    you, fr = 760 + ox, 320 + ox
+    you, fr = 780 + ox, 300 + ox
     if pop(t, 0.0):
         figure(dr, you, 1.0, WHITE, -1, arm=clamp((t - 0.3) / 0.3))
     icon(dr, "share", you, head_y() - 70, pop(t, 0.3), GOLD)
@@ -44,12 +49,12 @@ def s1(dr, t, ox):  # Κάνε share στον φίλο που δεν έχει μ
 
 
 def s2(dr, t, ox):  # Σε ψάχνουν στο Google… αλλά βρίσκουν τους ανταγωνιστές σου;
-    cust = [140, 260, 380]
+    cust = [100, 250, 400]
     for i, x in enumerate(cust):
         if pop(t, 4.0 + 0.12 * i):
             figure(dr, x + ox, 1.0, WHITE, 1)
         icon(dr, "search", x + ox, head_y() - 70, pop(t, 4.3 + 0.15 * i) * 0.7)
-    you, comp = 620 + ox, 920 + ox
+    you, comp = 650 + ox, 950 + ox
     if pop(t, 5.9):
         figure(dr, you, 1.0, DIM, -1)
     if pop(t, 6.7):
@@ -157,6 +162,7 @@ if __name__ == "__main__":
     here = Path(__file__).resolve().parent
     raw = out.with_name(out.stem + "_raw.mp4")
     render(draw, upto, raw)
-    burn_subs(raw, here / "words.json", out, endcard="pelatic.gr", endcard_at=21.8)
+    burn_subs(raw, here / "words.json", out, endcard="pelatic.gr", endcard_at=21.8,
+              endcard_col="&HFFFFFF&" if THEME == "vase" else "&H92B8CD&")
     raw.unlink()
     print("ok", out)

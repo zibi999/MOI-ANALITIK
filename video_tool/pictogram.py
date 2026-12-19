@@ -20,6 +20,22 @@ GOLD = (205, 184, 146)     # #cdb892 — акцент сайта
 DIM = (95, 92, 86)
 FLOOR = 1080
 LW = 7
+THEME = "neon"
+FIG = 1.0   # общий масштаб человечков
+ICON = 1.0  # общий масштаб значков
+
+
+def set_theme(name):
+    """neon — светящиеся линии на тёмном; vase — чернофигурная греческая вазопись."""
+    global THEME, BG, WHITE, GOLD, DIM, FIG, ICON
+    THEME = name
+    if name == "vase":
+        BG = (192, 96, 50)        # терракота
+        WHITE = (30, 21, 16)      # чёрный лак (основные фигуры)
+        GOLD = (246, 230, 196)    # кремовый акцент (как краснофигурная роспись)
+        DIM = (150, 74, 38)       # «выцветшая» фигура
+        FIG = 1.9
+        ICON = 1.35
 
 
 def clamp(x, a=0.0, b=1.0):
@@ -40,9 +56,12 @@ def prog(t, t0, d=0.28):
 
 
 # ---------------------------------------------------------------- примитивы
-def figure(dr, x, scale=1.0, col=WHITE, face=1, arm=0.0):
+def figure(dr, x, scale=1.0, col=None, face=1, arm=0.0):
     """Человечек как в пиктограммах: круглая голова, капсула-тело, короткая рука."""
-    s = scale
+    col = WHITE if col is None else col
+    if THEME == "vase":
+        return greek_figure(dr, x, scale * FIG, col, face, arm)
+    s = scale * FIG
     hr, bw, bh = 21 * s, 30 * s, 96 * s
     top = FLOOR - bh
     dr.rounded_rectangle([x - bw / 2, top, x + bw / 2, FLOOR], radius=bw / 2, fill=col)
@@ -55,7 +74,8 @@ def figure(dr, x, scale=1.0, col=WHITE, face=1, arm=0.0):
     return x, top - 2 * hr - 8 * s  # точка над головой
 
 
-def dashed(dr, x0, y0, x1, y1, p=1.0, col=WHITE, dash=14, gap=12, w=5):
+def dashed(dr, x0, y0, x1, y1, p=1.0, col=None, dash=14, gap=12, w=5):
+    col = WHITE if col is None else col
     L = math.hypot(x1 - x0, y1 - y0) * p
     if L <= 0:
         return
@@ -68,13 +88,66 @@ def dashed(dr, x0, y0, x1, y1, p=1.0, col=WHITE, dash=14, gap=12, w=5):
 
 
 def floor_line(dr, p=1.0):
+    if THEME == "vase":
+        return meander(dr, FLOOR + 6, p)
     dashed(dr, 0, FLOOR + 4, W * p, FLOOR + 4, 1.0, WHITE, 18, 10, 4)
 
 
-def icon(dr, kind, cx, cy, sc=1.0, col=WHITE):
+def meander(dr, y, p=1.0, u=44, col=None):
+    """Греческий меандр — полоса-«пол» под фигурами."""
+    col = WHITE if col is None else col
+    w = 6
+    dr.line([0, y, W * p, y], fill=col, width=w)
+    dr.line([0, y + u + 14, W * p, y + u + 14], fill=col, width=w)
+    x = 0
+    while x < W * p:
+        a, b = y + 7, y + u + 7
+        pts = [(x, b), (x, a), (x + u * 0.8, a), (x + u * 0.8, b - u * 0.55),
+               (x + u * 0.35, b - u * 0.55), (x + u * 0.35, b - u * 0.25), (x + u * 0.55, b - u * 0.25)]
+        dr.line(pts, fill=col, width=w, joint="curve")
+        dr.line([(x, b), (x + u, b)], fill=col, width=w)
+        x += u
+
+
+def greek_figure(dr, x, s, col, face, arm):
+    """Чернофигурный силуэт: голова в профиль с бородой/носом, хитон-трапеция, ступни, рука."""
+    f = face
+    hem = FLOOR - 4
+    sh = FLOOR - 92 * s           # плечи
+    hr = 17 * s
+    hc = (x + 3 * s * f, sh - hr - 6 * s)
+    # хитон
+    dr.polygon([(x - 15 * s, sh), (x + 15 * s, sh), (x + 24 * s, hem - 10 * s), (x - 24 * s, hem - 10 * s)], fill=col)
+    # ступни
+    for dx in (-10, 9):
+        dr.ellipse([x + dx * s - 8 * s + f * 3 * s, hem - 12 * s, x + dx * s + 8 * s + f * 3 * s, hem], fill=col)
+    # шея и голова
+    dr.rectangle([x - 5 * s, sh - 10 * s, x + 5 * s, sh + 2 * s], fill=col)
+    dr.ellipse([hc[0] - hr, hc[1] - hr, hc[0] + hr, hc[1] + hr], fill=col)
+    dr.polygon([(hc[0] + f * hr * 0.7, hc[1] - 2 * s), (hc[0] + f * (hr + 6 * s), hc[1] + 3 * s),
+                (hc[0] + f * hr * 0.6, hc[1] + 6 * s)], fill=col)                       # нос
+    dr.polygon([(hc[0] - f * 2 * s, hc[1] + hr * 0.5), (hc[0] + f * hr * 0.9, hc[1] + hr * 0.4),
+                (hc[0] + f * 4 * s, hc[1] + hr + 9 * s)], fill=col)                       # борода
+    dr.pieslice([hc[0] - hr - 2 * s, hc[1] - hr - 3 * s, hc[0] + hr + 2 * s, hc[1] + hr],
+                180 if f > 0 else 270, 270 if f > 0 else 360, fill=col)                     # волосы
+    # кайма хитона (процарапанная линия, как на вазах)
+    dr.line([(x - 21 * s, hem - 20 * s), (x + 21 * s, hem - 20 * s)], fill=BG, width=max(2, int(3 * s)))
+    # рука
+    ax0, ay0 = x + f * 10 * s, sh + 6 * s
+    ang = math.radians(35 - 120 * arm)
+    L = 44 * s
+    ax1, ay1 = ax0 + f * L * math.cos(ang) * 0.9, ay0 + L * math.sin(ang) * 0.9
+    dr.line([ax0, ay0, ax1, ay1], fill=col, width=int(9 * s))
+    dr.ellipse([ax1 - 6 * s, ay1 - 6 * s, ax1 + 6 * s, ay1 + 6 * s], fill=col)
+    return x, hc[1] - hr
+
+
+def icon(dr, kind, cx, cy, sc=1.0, col=None):
     """Значки в квадрате ~110 px. sc — масштаб (для «выпрыгивания»)."""
+    col = WHITE if col is None else col
     if sc <= 0.01:
         return
+    sc = sc * ICON
     r = 48 * sc
     w = max(2, int(LW * sc))
     box = [cx - r, cy - r, cx + r, cy + r]
@@ -153,8 +226,9 @@ def icon(dr, kind, cx, cy, sc=1.0, col=WHITE):
                         (cx - q * 0.2, cy + q * 1.1), (cx + q * 0.6, cy - q * 0.15), (cx, cy - q * 0.15)], fill=col)
 
 
-def ring(dr, x, y, p, col=WHITE, r0=40, r1=150):
+def ring(dr, x, y, p, col=None, r0=40, r1=150):
     """Расходящееся кольцо-импульс (как в референсе)."""
+    col = WHITE if col is None else col
     if p <= 0 or p >= 1:
         return
     r = r0 + (r1 - r0) * ease_out(p)
@@ -170,6 +244,25 @@ def render(draw_fn, total, out, glow=14):
                              "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", str(out)],
                             stdin=subprocess.PIPE)
     bg = np.array(BG, np.float32)
+    if THEME == "vase":
+        rng = np.random.default_rng(5)
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        # терракота: светлее к центру (только осветление) + зерно глины
+        light = 1 + 0.10 * np.exp(-(((xx - W / 2) / (W * 0.6)) ** 2 + ((yy - FLOOR) / (H * 0.45)) ** 2))
+        grain = rng.normal(0, 7, (H, W)).astype(np.float32)
+        base = np.clip(np.array(BG, np.float32)[None, None] * light[..., None] + grain[..., None], 0, 255)
+        base_img = Image.fromarray(base.astype(np.uint8))
+        for n in range(int(round(total * FPS))):
+            t = n / FPS
+            layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            draw_fn(ImageDraw.Draw(layer), t)
+            fr = base_img.copy()
+            fr.paste(layer, (0, 0), layer)
+            proc.stdin.write(fr.tobytes())
+        proc.stdin.close()
+        if proc.wait() != 0:
+            sys.exit("ошибка рендера")
+        return
     for n in range(int(round(total * FPS))):
         t = n / FPS
         layer = Image.new("RGB", (W, H), (0, 0, 0))
@@ -185,7 +278,7 @@ def render(draw_fn, total, out, glow=14):
 
 
 def burn_subs(video, words_json, out, audio=None, font="Rounded Mplus 1c Black", size=92, text_y=0.70,
-              endcard=None, endcard_at=None):
+              endcard=None, endcard_at=None, endcard_col="&H92B8CD&"):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import json
     import build
@@ -194,9 +287,9 @@ def burn_subs(video, words_json, out, audio=None, font="Rounded Mplus 1c Black",
     build.build_ass(words, ass, font, size, int(H * text_y), False, W // 2, "tiktok")
     total = build.duration(video)
     if endcard:
-        ec = ("{\\an5\\pos(%d,%d)\\fs%d\\bord8\\shad3\\1c&H92B8CD&\\fscx40\\fscy40\\alpha&HFF&"
+        ec = ("{\\an5\\pos(%d,%d)\\fs%d\\bord8\\shad3\\1c%s\\fscx40\\fscy40\\alpha&HFF&"
               "\\t(0,220,\\fscx112\\fscy112\\alpha&H00&)\\t(220,360,\\fscx100\\fscy100)}%s") % (
-            W // 2, int(H * 0.30), int(size * 1.7), build.ass_escape(endcard))
+            W // 2, int(H * 0.30), int(size * 1.7), endcard_col, build.ass_escape(endcard))
         with ass.open("a", encoding="utf-8") as f:
             f.write(f"Dialogue: 2,{build.ass_time(endcard_at)},{build.ass_time(total)},Cap,,0,0,0,,{ec}\n")
     cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(video)]
