@@ -395,6 +395,47 @@ def make_dust(total, out, n=70, seed=7):
     proc.wait()
 
 
+def make_rays(total, out, seed=3):
+    """Лучи света сверху (божественные лучи): медленно «дышат» и плывут.
+    Только осветляют кадр (накладываются режимом «экран»)."""
+    import numpy as np
+    w, h = W // 4, H // 4
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    sx, sy = 0.78 * w, -0.18 * h
+    th = np.arctan2(yy - sy, xx - sx)
+    d = np.hypot(xx - sx, yy - sy)
+    fall = np.exp(-d / (0.75 * h)) * np.clip(1.15 - yy / (0.85 * h), 0, 1)
+    col = np.array([255, 214, 150], np.float32)
+    proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                             "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-vf", f"scale={W}:{H}:flags=bicubic",
+                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(out)],
+                            stdin=subprocess.PIPE)
+    for f in range(int(total * FPS) + 2):
+        t = f / FPS
+        a = th + 0.06 * np.sin(t * 0.35)
+        i = (0.6 * (0.5 + 0.5 * np.sin(a * 23 + t * 0.5)) ** 4
+             + 0.4 * (0.5 + 0.5 * np.sin(a * 41 - t * 0.37 + 1.3)) ** 6)
+        i *= fall * (0.8 + 0.2 * np.sin(t * 0.9))
+        proc.stdin.write(np.clip(i[..., None] * col, 0, 255).astype(np.uint8).tobytes())
+    proc.stdin.close()
+    proc.wait()
+
+
+def make_glow(character, width, out, margin=60, color=(255, 205, 120)):
+    """Золотое сияние по контуру персонажа (PNG с прозрачностью, шире на margin со всех сторон)."""
+    from PIL import Image, ImageFilter
+    ch = Image.open(character).convert("RGBA")
+    ch = ch.resize((width, round(ch.height * width / ch.width)), Image.LANCZOS)
+    a = Image.new("L", (ch.width + 2 * margin, ch.height + 2 * margin), 0)
+    a.paste(ch.split()[3], (margin, margin))
+    a = a.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(margin / 2.2))
+    a = a.point(lambda v: min(255, int(v * 1.6)))
+    g = Image.new("RGBA", a.size, color + (0,))
+    g.putalpha(a)
+    g.save(out)
+    return ch.height
+
+
 # ---------------------------------------------------------------- main
 def main():
     p = argparse.ArgumentParser()
@@ -420,6 +461,8 @@ def main():
     p.add_argument("--sub-style", default="classic", choices=["classic", "tiktok"],
                    help="стиль субтитров: classic (столбик, жёлтое текущее слово) или tiktok (стиль 7)")
     p.add_argument("--dust", action="store_true", help="пыль/частицы в воздухе")
+    p.add_argument("--rays", action="store_true", help="лучи света сверху")
+    p.add_argument("--glow", action="store_true", help="золотое пульсирующее сияние вокруг статуи")
     p.add_argument("--progress", action="store_true", help="полоса прогресса внизу")
     p.add_argument("--hook", help="крупный заголовок-хук сверху в начале")
     p.add_argument("--hook-dur", type=float, default=2.5)
@@ -490,6 +533,22 @@ def main():
         fc.append(f"[{ai}:v]scale={W}:{H},format=gbrp[du];{vlast}format=gbrp[bgr];"
                   f"[bgr][du]blend=all_mode=screen:all_opacity=0.9,format=yuv420p[vd]")
         vlast, ai = "[vd]", ai + 1
+    if args.rays:
+        rays = tmp / "rays.mp4"
+        make_rays(total, rays)
+        inputs += ["-i", str(rays)]
+        fc.append(f"[{ai}:v]format=gbrp[ry];{vlast}format=gbrp[bgr2];"
+                  f"[bgr2][ry]blend=all_mode=screen:all_opacity=0.55,format=yuv420p[vr]")
+        vlast, ai = "[vr]", ai + 1
+    if args.character and args.glow and not args.char_height:
+        gw = int(W * args.char_width)
+        glow = tmp / "glow.png"
+        make_glow(args.character, gw, glow)
+        inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{total + 0.5:.2f}", "-i", str(glow)]
+        fc.append(f"[{ai}:v]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':"
+                  f"a='alpha(X,Y)*(0.55+0.45*sin(2*PI*T/2.8))'[gl]")
+        fc.append(f"{vlast}[gl]overlay=(W-w)/2+{int(W * args.char_x)}:H-h+60:shortest=1[vg]")
+        vlast, ai = "[vg]", ai + 1
     if args.character:
         inputs += ["-i", args.character]
         size = (f"-1:{int(H * args.char_height)}" if args.char_height
