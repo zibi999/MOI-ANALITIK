@@ -465,6 +465,8 @@ def main():
     p.add_argument("--glow", action="store_true", help="золотое пульсирующее сияние вокруг статуи")
     p.add_argument("--progress", action="store_true", help="полоса прогресса внизу")
     p.add_argument("--hook", help="крупный заголовок-хук сверху в начале")
+    p.add_argument("--endcard", help="крупная надпись в конце (например адрес сайта)")
+    p.add_argument("--endcard-at", type=float, help="с какой секунды показывать надпись в конце")
     p.add_argument("--hook-dur", type=float, default=2.5)
     p.add_argument("--punch", action="store_true", help="толчок камеры на словах *в звёздочках*")
     p.add_argument("--flash", action="store_true", help="белая вспышка на склейках")
@@ -568,6 +570,13 @@ def main():
                                      ass_escape(greek_upper(args.hook)))
         with ass.open("a", encoding="utf-8") as f:
             f.write(f"Dialogue: 2,{ass_time(0)},{ass_time(args.hook_dur)},Cap,,0,0,0,,{hk}\n")
+    if args.endcard:
+        ea = args.endcard_at if args.endcard_at is not None else max(0, total - 3)
+        ec = ("{\\an5\\pos(%d,%d)\\fs%d\\bord9\\shad4\\1c&H002ED5FF&\\fscx40\\fscy40\\alpha&HFF&"
+              "\\t(0,220,\\fscx112\\fscy112\\alpha&H00&)\\t(220,360,\\fscx100\\fscy100)}%s") % (
+            W // 2, int(H * 0.30), int(args.font_size * 1.6), ass_escape(args.endcard))
+        with ass.open("a", encoding="utf-8") as f:
+            f.write(f"Dialogue: 2,{ass_time(ea)},{ass_time(total)},Cap,,0,0,0,,{ec}\n")
     fonts_dir = str(HERE / "fonts")
     fc.append(f"{vlast}ass={ass}:fontsdir={fonts_dir}[v]")
     amap = "1:a"
