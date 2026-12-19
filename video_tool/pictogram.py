@@ -190,7 +190,7 @@ def burn_subs(video, words_json, out, audio=None, font="Rounded Mplus 1c Black",
     import json
     import build
     words = json.loads(Path(words_json).read_text(encoding="utf-8"))
-    ass = Path(out).with_suffix(".ass")
+    ass = Path(out).with_suffix(".ass")  # временный файл субтитров
     build.build_ass(words, ass, font, size, int(H * text_y), False, W // 2, "tiktok")
     total = build.duration(video)
     if endcard:
