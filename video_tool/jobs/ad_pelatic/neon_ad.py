@@ -29,14 +29,14 @@ def mix(a, b, k):
 
 
 def head_y():
-    return FLOOR - 146 * pg.FIG
+    return FLOOR - 175 * pg.FIG
 
 
 # ------------------------------------------------------------ сцены
 def s1(dr, t, ox):  # Κάνε share στον φίλο που δεν έχει μπει ακόμα στη σωστή ψηφιακή εποχή
     you, fr = 780 + ox, 300 + ox
     if pop(t, 0.0):
-        figure(dr, you, 1.0, WHITE, -1, arm=clamp((t - 0.3) / 0.3))
+        figure(dr, you, 1.0, WHITE, -1, arm=clamp((t - 0.3) / 0.3), god="zeus")
     icon(dr, "share", you, head_y() - 70, pop(t, 0.3), GOLD)
     dashed(dr, you - 50, head_y() - 70, fr + 60, head_y() - 70, ease_out(prog(t, 0.65, 0.6)), GOLD)
     k = prog(t, 3.2, 0.35)
@@ -77,11 +77,12 @@ def s3(dr, t, ox):  # Το τηλέφωνο χτυπάει όλη μέρα;
 
 
 def s4(dr, t, ox):  # Η Pelatic φτιάχνει:
-    x = 540 + ox
-    figure(dr, x, pop(t, 11.0) * 1.1, GOLD, 1)
-    ring(dr, x, FLOOR - 70, prog(t, 11.3, 0.8), GOLD, 60, 260)
-    icon(dr, "gear", x - 150, head_y() - 120, pop(t, 11.9) * 0.8, WHITE)
-    icon(dr, "bolt", x + 150, head_y() - 120, pop(t, 12.0) * 0.8, GOLD)
+    x = 400 + ox
+    if pop(t, 11.0):
+        figure(dr, x, pop(t, 11.0) * 1.1, GOLD, 1, arm=0.7, god="hermes")
+    ring(dr, x, FLOOR - 90, prog(t, 11.3, 0.8), GOLD, 60, 260)
+    if pop(t, 11.9):
+        figure(dr, 720 + ox, pop(t, 11.9), WHITE, -1, arm=0.6, god="athena")
 
 
 SERV = [("browser", 12.7), ("cart", 13.5), ("calendar", 14.2), ("pin", 15.3), ("gear", 16.9)]
@@ -89,7 +90,7 @@ SERV = [("browser", 12.7), ("cart", 13.5), ("calendar", 14.2), ("pin", 15.3), ("
 
 def s5(dr, t, ox):  # Ιστοσελίδες, E-shop, Online κρατήσεις, Google Business Profile, Αυτοματισμοί
     x = 540 + ox
-    figure(dr, x, 1.1, GOLD, 1, arm=0.6)
+    figure(dr, x, 1.1, GOLD, 1, arm=0.6, god="hermes")
     slots = [140, 340, 540, 740, 940]
     for i, (k, t0) in enumerate(SERV):
         p = pop(t, t0)
@@ -110,7 +111,7 @@ def s5(dr, t, ox):  # Ιστοσελίδες, E-shop, Online κρατήσεις,
 
 def s6(dr, t, ox):  # Ιστοσελίδα από 200 € · Έτοιμη σε 7 ημέρες
     x = 540 + ox
-    figure(dr, x, 1.0, WHITE, 1)
+    figure(dr, x, 1.0, GOLD, 1, arm=0.5, god="hermes")
     icon(dr, "browser", x - 230, 520, pop(t, 18.0) * 1.0, WHITE)
     icon(dr, "euro", x + 230, 520, pop(t, 19.0) * 1.3, GOLD)
     ring(dr, x + 230, 520, prog(t, 19.0, 0.8), GOLD, 60, 200)
@@ -128,7 +129,7 @@ def s6(dr, t, ox):  # Ιστοσελίδα από 200 € · Έτοιμη σε 7
 def s7(dr, t, ox):  # Δωρεάν κλήση γνωριμίας + pelatic.gr
     you, pel = 300 + ox, 780 + ox
     figure(dr, you, 1.0, WHITE, 1, arm=0.5)
-    figure(dr, pel, 1.1, GOLD, -1, arm=0.5)
+    figure(dr, pel, 1.1, GOLD, -1, arm=0.5, god="hermes")
     icon(dr, "phone", you, head_y() - 80, pop(t, 22.3) * 0.8)
     icon(dr, "phone", pel, head_y() - 80, pop(t, 22.3) * 0.8, GOLD)
     dashed(dr, you + 50, head_y() - 80, pel - 50, head_y() - 80, ease_out(prog(t, 22.5, 0.7)), GOLD)

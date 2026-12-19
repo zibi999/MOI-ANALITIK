@@ -25,17 +25,25 @@ FIG = 1.0   # общий масштаб человечков
 ICON = 1.0  # общий масштаб значков
 
 
-def set_theme(name):
+PALETTES = {
+    # фон, фигуры, акцент (Гермес/Pelatic), «выцветший»
+    "clay": ((192, 96, 50), (30, 21, 16), (246, 230, 196), (150, 74, 38)),
+    "sand": ((214, 186, 140), (34, 27, 22), (176, 92, 46), (176, 150, 110)),     # песок + терракотовый акцент
+    "night": ((24, 34, 46), (236, 226, 204), (214, 172, 92), (82, 92, 104)),     # ночная амфора: синий + золото
+    "olive": ((112, 120, 84), (26, 24, 18), (238, 214, 160), (88, 94, 64)),       # олива + крем
+}
+PALETTE = "clay"
+
+
+def set_theme(name, palette=None):
     """neon — светящиеся линии на тёмном; vase — чернофигурная греческая вазопись."""
-    global THEME, BG, WHITE, GOLD, DIM, FIG, ICON
+    global THEME, BG, WHITE, GOLD, DIM, FIG, ICON, PALETTE
     THEME = name
+    PALETTE = palette or PALETTE
     if name == "vase":
-        BG = (192, 96, 50)        # терракота
-        WHITE = (30, 21, 16)      # чёрный лак (основные фигуры)
-        GOLD = (246, 230, 196)    # кремовый акцент (как краснофигурная роспись)
-        DIM = (150, 74, 38)       # «выцветшая» фигура
-        FIG = 1.9
-        ICON = 1.35
+        BG, WHITE, GOLD, DIM = PALETTES[PALETTE]
+        FIG = 2.5
+        ICON = 1.6
 
 
 def clamp(x, a=0.0, b=1.0):
@@ -56,11 +64,11 @@ def prog(t, t0, d=0.28):
 
 
 # ---------------------------------------------------------------- примитивы
-def figure(dr, x, scale=1.0, col=None, face=1, arm=0.0):
+def figure(dr, x, scale=1.0, col=None, face=1, arm=0.0, god=None):
     """Человечек как в пиктограммах: круглая голова, капсула-тело, короткая рука."""
     col = WHITE if col is None else col
     if THEME == "vase":
-        return greek_figure(dr, x, scale * FIG, col, face, arm)
+        return greek_figure(dr, x, scale * FIG, col, face, arm, god)
     s = scale * FIG
     hr, bw, bh = 21 * s, 30 * s, 96 * s
     top = FLOOR - bh
@@ -109,7 +117,7 @@ def meander(dr, y, p=1.0, u=44, col=None):
         x += u
 
 
-def greek_figure(dr, x, s, col, face, arm):
+def greek_figure(dr, x, s, col, face, arm, god=None):
     """Чернофигурный силуэт: голова в профиль с бородой/носом, хитон-трапеция, ступни, рука."""
     f = face
     hem = FLOOR - 4
@@ -139,7 +147,43 @@ def greek_figure(dr, x, s, col, face, arm):
     ax1, ay1 = ax0 + f * L * math.cos(ang) * 0.9, ay0 + L * math.sin(ang) * 0.9
     dr.line([ax0, ay0, ax1, ay1], fill=col, width=int(9 * s))
     dr.ellipse([ax1 - 6 * s, ay1 - 6 * s, ax1 + 6 * s, ay1 + 6 * s], fill=col)
-    return x, hc[1] - hr
+    hx, hy = hc
+    top = hy - hr
+    if god == "hermes":   # петас с крыльями + кадуцей
+        dr.ellipse([hx - hr * 1.7, hy - hr * 0.75, hx + hr * 1.7, hy - hr * 0.25], fill=col)
+        dr.pieslice([hx - hr, hy - hr * 1.5, hx + hr, hy - hr * 0.1], 180, 360, fill=col)
+        for d in (-1, 1):
+            wx = hx + d * hr * 1.0
+            dr.polygon([(wx, hy - hr * 0.9), (wx + d * hr * 1.3, hy - hr * 2.1), (wx + d * hr * 0.4, hy - hr * 0.6)], fill=col)
+        sx = ax1
+        dr.line([sx, ay1 + 50 * s, sx, ay1 - 70 * s], fill=col, width=int(5 * s))
+        dr.ellipse([sx - 7 * s, ay1 - 84 * s, sx + 7 * s, ay1 - 70 * s], fill=col)
+        for d in (-1, 1):
+            dr.polygon([(sx, ay1 - 64 * s), (sx + d * 22 * s, ay1 - 80 * s), (sx + d * 16 * s, ay1 - 60 * s)], fill=col)
+        for k in range(3):  # змеи кадуцея
+            yy = ay1 - 50 * s + k * 18 * s
+            dr.arc([sx - 9 * s, yy - 9 * s, sx + 9 * s, yy + 9 * s], 90 if k % 2 else 270, 270 if k % 2 else 450, fill=col, width=int(3 * s))
+        top = hy - hr * 2.1
+    elif god == "athena":  # шлем с гребнем, копьё, щит
+        dr.pieslice([hx - hr * 1.1, hy - hr * 1.2, hx + hr * 1.1, hy + hr * 0.6], 180, 360, fill=col)
+        dr.polygon([(hx - f * hr * 1.6, hy - hr * 0.6), (hx - f * hr * 0.6, hy - hr * 2.6),
+                    (hx + f * hr * 0.9, hy - hr * 2.4), (hx + f * hr * 0.2, hy - hr * 1.0)], fill=col)
+        dr.line([ax1 - f * 10 * s, ay1 + 80 * s, ax1 + f * 12 * s, ay1 - 120 * s], fill=col, width=int(5 * s))
+        tx, ty = ax1 + f * 12 * s, ay1 - 120 * s
+        dr.polygon([(tx - 7 * s, ty + 4 * s), (tx + 7 * s, ty + 4 * s), (tx + f * 3 * s, ty - 22 * s)], fill=col)
+        cx_, cy_ = x - f * 22 * s, sh + 40 * s
+        dr.ellipse([cx_ - 30 * s, cy_ - 30 * s, cx_ + 30 * s, cy_ + 30 * s], fill=col)
+        dr.ellipse([cx_ - 20 * s, cy_ - 20 * s, cx_ + 20 * s, cy_ + 20 * s], outline=BG, width=max(2, int(3 * s)))
+        top = hy - hr * 2.6
+    elif god == "zeus":    # лавровый венок + молния в руке
+        for k in range(5):
+            a = math.radians(200 + k * 35)
+            lx, ly = hx + hr * 1.05 * math.cos(a), hy + hr * 1.05 * math.sin(a)
+            dr.ellipse([lx - 6 * s, ly - 3 * s, lx + 6 * s, ly + 3 * s], fill=col)
+        bx, by = ax1, ay1 - 10 * s
+        dr.polygon([(bx + 6 * s, by - 46 * s), (bx - 10 * s, by - 8 * s), (bx + 2 * s, by - 8 * s),
+                    (bx - 8 * s, by + 30 * s), (bx + 14 * s, by - 16 * s), (bx + 2 * s, by - 16 * s)], fill=col)
+    return x, top
 
 
 def icon(dr, kind, cx, cy, sc=1.0, col=None):
