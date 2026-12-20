@@ -421,6 +421,43 @@ def make_rays(total, out, seed=3):
     proc.wait()
 
 
+def make_bokeh(total, out, n=11, seed=11):
+    """Тёплые огоньки боке: крупные мягкие круги медленно плывут и мерцают.
+    Только осветляют кадр (режим «экран»), ничего не затемняют."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    w, h = W // 4, H // 4
+    x = rng.uniform(0, w, n); y = rng.uniform(0, h, n)
+    vx = rng.uniform(-2.5, 2.5, n) / FPS; vy = -rng.uniform(2, 7, n) / FPS
+    r = rng.uniform(5, 14, n); br = rng.uniform(0.3, 0.7, n)
+    ph = rng.uniform(0, 6.28, n); fr = rng.uniform(0.08, 0.25, n)
+    cols = np.array([[255, 196, 110], [255, 170, 90], [255, 225, 160]], np.float32)
+    ci = rng.integers(0, 3, n)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                             "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-vf", f"scale={W}:{H}:flags=bicubic",
+                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(out)],
+                            stdin=subprocess.PIPE)
+    for f in range(int(total * FPS) + 2):
+        img = np.zeros((h, w, 3), np.float32)
+        a = br * (0.6 + 0.4 * np.sin(ph + f / FPS * fr * 6.28))
+        for i in range(n):
+            R = int(r[i] * 1.3) + 2
+            cx, cy = int(x[i]), int(y[i])
+            x0, x1, y0, y1 = max(cx - R, 0), min(cx + R + 1, w), max(cy - R, 0), min(cy + R + 1, h)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            d = np.hypot(xx[y0:y1, x0:x1] - x[i], yy[y0:y1, x0:x1] - y[i])
+            disk = np.clip((r[i] - d) / 2.2 + 0.5, 0, 1) * (0.55 + 0.45 * (d / r[i]) ** 2)
+            img[y0:y1, x0:x1] += disk[..., None] * cols[ci[i]] * a[i]
+        x += vx; y += vy
+        y[y < -20] += h + 40
+        x %= w
+        proc.stdin.write(np.clip(img, 0, 255).astype(np.uint8).tobytes())
+    proc.stdin.close()
+    proc.wait()
+
+
 def make_glow(character, width, out, margin=60, color=(255, 205, 120)):
     """Золотое сияние по контуру персонажа (PNG с прозрачностью, шире на margin со всех сторон)."""
     from PIL import Image, ImageFilter
@@ -461,6 +498,8 @@ def main():
     p.add_argument("--sub-style", default="classic", choices=["classic", "tiktok"],
                    help="стиль субтитров: classic (столбик, жёлтое текущее слово) или tiktok (стиль 7)")
     p.add_argument("--dust", action="store_true", help="пыль/частицы в воздухе")
+    p.add_argument("--bokeh", action="store_true", help="тёплые огоньки боке (только осветляют)")
+    p.add_argument("--xfade", type=float, default=0, help="мягкий переход между картинами, сек (0 = склейка)")
     p.add_argument("--rays", action="store_true", help="лучи света сверху")
     p.add_argument("--glow", action="store_true", help="золотое пульсирующее сияние вокруг статуи")
     p.add_argument("--progress", action="store_true", help="полоса прогресса внизу")
@@ -508,19 +547,35 @@ def main():
         with ass.open("a", encoding="utf-8") as f:
             for a, _ in scenes[1:]:
                 f.write(f"Dialogue: 1,{ass_time(a)},{ass_time(a + 0.25)},Cap,,0,0,0,,{box}\n")
+    XF = args.xfade
+    segs = []
     lst = tmp / "list.txt"
     with lst.open("w") as f:
         for i, (a, b) in enumerate(scenes):
             seg = tmp / f"s{i:03d}.mp4"
+            segs.append(seg)
             pk = [round((w["start"] - a) * FPS) for w in words
                   if args.punch and w.get("e") and a <= w["start"] < b - 0.2]
-            render_scene(images[i], b - a, seg, args.zoom, i, fxs[i] if fxs else 0.5, pk,
+            render_scene(images[i], b - a + (XF if i < len(scenes) - 1 else XF / 2), seg, args.zoom, i, fxs[i] if fxs else 0.5, pk,
                          moves[i] if moves else None)
             f.write(f"file '{seg}'\n")
             print(f"  сцена {i+1}/{len(scenes)}: {a:5.1f}-{b:5.1f}  {images[i].name}")
     bg = tmp / "bg.mp4"
-    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
-         "-c", "copy", str(bg)])
+    if XF > 0 and len(segs) > 1:
+        # мягкое растворение картины в картину (без чёрного): переход по центру склейки
+        xin, xfc, last = [], [], "[0:v]"
+        for j, sg in enumerate(segs):
+            xin += ["-i", str(sg)]
+        for k in range(len(segs) - 1):
+            o = scenes[k][1] - XF / 2
+            nm = f"[x{k}]"
+            xfc.append(f"{last}[{k + 1}:v]xfade=transition=fade:duration={XF}:offset={o:.3f}{nm}")
+            last = nm
+        run(["ffmpeg", "-y", "-v", "error", *xin, "-filter_complex", ";".join(xfc), "-map", last,
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", str(bg)])
+    else:
+        run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst),
+             "-c", "copy", str(bg)])
 
     inputs = ["-i", str(bg), "-i", str(args.audio)]
     fc, vlast, ai = [], "[0:v]", 2
@@ -535,6 +590,13 @@ def main():
         fc.append(f"[{ai}:v]scale={W}:{H},format=gbrp[du];{vlast}format=gbrp[bgr];"
                   f"[bgr][du]blend=all_mode=screen:all_opacity=0.9,format=yuv420p[vd]")
         vlast, ai = "[vd]", ai + 1
+    if args.bokeh:
+        bk = tmp / "bokeh.mp4"
+        make_bokeh(total, bk)
+        inputs += ["-i", str(bk)]
+        fc.append(f"[{ai}:v]format=gbrp[bk];{vlast}format=gbrp[bgr3];"
+                  f"[bgr3][bk]blend=all_mode=screen:all_opacity=0.8,format=yuv420p[vb]")
+        vlast, ai = "[vb]", ai + 1
     if args.rays:
         rays = tmp / "rays.mp4"
         make_rays(total, rays)
