@@ -1,0 +1,13 @@
+Μπορείς να χάσεις χρήματα | aic117476__Adriaen_van_Ostade_Merrymakers_in_an_Inn.jpg | 0.5 |
+και να τα ξαναβγάλεις | aic111746__Léon_Augustin_Lhermitte_The_Harvesters.jpg | 0.5 |
+Μπορείς να χάσεις περιουσία | aic16394__Caspar_Netscher_Portrait_of_a_Gentleman.jpg | 0.5 | zoom_in
+και να αποκτήσεις | aic4749__John_Singer_Sargent_Mrs_George_Swinton_Elizabeth_Ebsworth_.jpg | 0.5 | tilt_down
+Υπάρχει όμως | aic49723__Jozef_Israëls_Old_Age.jpg | 0.5 | zoom_in
+ο χρόνος | aic16600__Pierre_Auguste_Renoir_Lucie_Berard_Child_in_White_.jpg | 0.5 | zoom_out
+Είναι περίεργο | aic6002__Honoré_Victorin_Daumier_The_Print_Collector.jpg | 0.5 | zoom_in
+αλλά χαρίζουν | aic16417__David_Teniers_the_Younger_The_Flageolet_Player.jpg | 0.5 | diag
+Αναβάλλουν | aic26650__Mary_Cassatt_On_a_Balcony.jpg | 0.5 | zoom_in
+σπαταλούν χρόνια | aic16347__Pieter_Codde_An_Elegant_Company.jpg | 0.5 |
+και περιμένουν | aic59944__Pierre_Auguste_Renoir_The_Laundress.jpg | 0.5 | tilt_down
+Μέχρι που | aic110673__Workshop_of_Dieric_Bouts_Mater_Dolorosa_Sorrowing_Virgin_.jpg | 0.5 | zoom_in
+ο χρόνος ήταν | aic25832__Pierre_Auguste_Renoir_Jean_Renoir_Sewing.jpg | 0.5 | zoom_out

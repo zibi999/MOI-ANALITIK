@@ -486,6 +486,41 @@ def make_sweep(total, cuts, out, dur=0.7):
     proc.wait()
 
 
+def make_sand(total, out, n=150, seed=5):
+    """Золотой песок песочных часов: мелкие тёплые песчинки медленно падают вниз и мерцают.
+    Только осветляют кадр (режим «экран»)."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    w, h = W // 2, H // 2
+    x = rng.uniform(0, w, n); y = rng.uniform(0, h, n)
+    vy = rng.uniform(25, 70, n) / FPS; vx = rng.uniform(-3, 3, n) / FPS
+    r = rng.uniform(1.4, 3.4, n); br = rng.uniform(0.55, 1.0, n)
+    ph = rng.uniform(0, 6.28, n); fr = rng.uniform(0.5, 1.5, n)
+    col = np.array([255, 200, 110], np.float32)
+    proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                             "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-c:v", "libx264",
+                             "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(out)],
+                            stdin=subprocess.PIPE)
+    for f in range(int(total * FPS) + 2):
+        img = np.zeros((h, w), np.float32)
+        a = br * (0.6 + 0.4 * np.sin(ph + f / FPS * fr * 6.28))
+        for i in range(n):
+            R = int(r[i] * 3) + 1
+            cx, cy = int(x[i]), int(y[i])
+            x0, x1, y0, y1 = max(cx - R, 0), min(cx + R + 1, w), max(cy - R - 4, 0), min(cy + R + 1, h)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            d2 = (xx - x[i]) ** 2 + ((yy - y[i]) * 0.6) ** 2  # чуть вытянуты по вертикали — след падения
+            img[y0:y1, x0:x1] += np.exp(-d2 / (2 * r[i] ** 2)) * a[i] * 230
+        y += vy; x += vx
+        y[y > h + 5] -= h + 10
+        x %= w
+        proc.stdin.write(np.clip(img[..., None] * col / 255, 0, 255).astype(np.uint8).tobytes())
+    proc.stdin.close()
+    proc.wait()
+
+
 def make_glow(character, width, out, margin=60, color=(255, 205, 120)):
     """Золотое сияние по контуру персонажа (PNG с прозрачностью, шире на margin со всех сторон)."""
     from PIL import Image, ImageFilter
@@ -529,6 +564,7 @@ def main():
     p.add_argument("--bokeh", action="store_true", help="тёплые огоньки боке (только осветляют)")
     p.add_argument("--xfade", type=float, default=0, help="мягкий переход между картинами, сек (0 = склейка)")
     p.add_argument("--sweep", action="store_true", help="тёплый блик-полоса на склейках (только осветляет)")
+    p.add_argument("--sand", action="store_true", help="золотой песок песочных часов (падает вниз, только осветляет)")
     p.add_argument("--rays", action="store_true", help="лучи света сверху")
     p.add_argument("--glow", action="store_true", help="золотое пульсирующее сияние вокруг статуи")
     p.add_argument("--progress", action="store_true", help="полоса прогресса внизу")
@@ -633,6 +669,13 @@ def main():
         fc.append(f"[{ai}:v]format=gbrp[sw];{vlast}format=gbrp[bgr4];"
                   f"[bgr4][sw]blend=all_mode=screen:all_opacity=0.75,format=yuv420p[vs]")
         vlast, ai = "[vs]", ai + 1
+    if args.sand:
+        sd = tmp / "sand.mp4"
+        make_sand(total, sd)
+        inputs += ["-i", str(sd)]
+        fc.append(f"[{ai}:v]scale={W}:{H},format=gbrp[sd];{vlast}format=gbrp[bgr5];"
+                  f"[bgr5][sd]blend=all_mode=screen:all_opacity=0.9,format=yuv420p[vsd]")
+        vlast, ai = "[vsd]", ai + 1
     if args.rays:
         rays = tmp / "rays.mp4"
         make_rays(total, rays)
@@ -664,7 +707,7 @@ def main():
     if args.hook:
         hk = ("{\\an8\\pos(%d,%d)\\fs%d\\bord8\\shad3\\fscx60\\fscy60\\alpha&HFF&"
               "\\t(0,180,\\fscx106\\fscy106\\alpha&H00&)\\t(180,280,\\fscx100\\fscy100)"
-              "\\fad(0,250)}%s") % (W // 2, int(H * 0.12), int(min(args.font_size * 1.45, 960 / (0.66 * max(1, len(args.hook))))),
+              "\\fad(0,250)}%s") % (W // 2, int(H * 0.12), int(min(args.font_size * 1.45, 960 / (0.42 * max(1, len(args.hook))))),
                                      ass_escape(greek_upper(args.hook)))
         with ass.open("a", encoding="utf-8") as f:
             f.write(f"Dialogue: 2,{ass_time(0)},{ass_time(args.hook_dur)},Cap,,0,0,0,,{hk}\n")
