@@ -458,6 +458,34 @@ def make_bokeh(total, out, n=11, seed=11):
     proc.wait()
 
 
+def make_sweep(total, cuts, out, dur=0.7):
+    """Блик-«вспышка света» на склейках: тёплая диагональная полоса проходит по кадру.
+    Только осветляет (режим «экран»), ничего не затемняет."""
+    import numpy as np
+    w, h = W // 4, H // 4
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    diag = (xx / w * 0.55 + yy / h * 0.45)  # 0..1 по диагонали
+    col = np.array([255, 226, 170], np.float32)
+    proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                             "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-vf", f"scale={W}:{H}:flags=bicubic",
+                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(out)],
+                            stdin=subprocess.PIPE)
+    blank = np.zeros((h, w, 3), np.uint8).tobytes()
+    for f in range(int(total * FPS) + 2):
+        t = f / FPS
+        act = [c for c in cuts if c - 0.15 <= t < c - 0.15 + dur]
+        if not act:
+            proc.stdin.write(blank)
+            continue
+        p = (t - (act[0] - 0.15)) / dur  # 0..1
+        pos = -0.25 + 1.5 * p
+        band = np.exp(-((diag - pos) / 0.07) ** 2) * 0.85 + np.exp(-((diag - pos) / 0.22) ** 2) * 0.25
+        a = np.sin(np.pi * p)
+        proc.stdin.write(np.clip(band[..., None] * col * a, 0, 255).astype(np.uint8).tobytes())
+    proc.stdin.close()
+    proc.wait()
+
+
 def make_glow(character, width, out, margin=60, color=(255, 205, 120)):
     """Золотое сияние по контуру персонажа (PNG с прозрачностью, шире на margin со всех сторон)."""
     from PIL import Image, ImageFilter
@@ -500,6 +528,7 @@ def main():
     p.add_argument("--dust", action="store_true", help="пыль/частицы в воздухе")
     p.add_argument("--bokeh", action="store_true", help="тёплые огоньки боке (только осветляют)")
     p.add_argument("--xfade", type=float, default=0, help="мягкий переход между картинами, сек (0 = склейка)")
+    p.add_argument("--sweep", action="store_true", help="тёплый блик-полоса на склейках (только осветляет)")
     p.add_argument("--rays", action="store_true", help="лучи света сверху")
     p.add_argument("--glow", action="store_true", help="золотое пульсирующее сияние вокруг статуи")
     p.add_argument("--progress", action="store_true", help="полоса прогресса внизу")
@@ -597,6 +626,13 @@ def main():
         fc.append(f"[{ai}:v]format=gbrp[bk];{vlast}format=gbrp[bgr3];"
                   f"[bgr3][bk]blend=all_mode=screen:all_opacity=0.8,format=yuv420p[vb]")
         vlast, ai = "[vb]", ai + 1
+    if args.sweep:
+        sw = tmp / "sweep.mp4"
+        make_sweep(total, [a for a, _ in scenes[1:]], sw)
+        inputs += ["-i", str(sw)]
+        fc.append(f"[{ai}:v]format=gbrp[sw];{vlast}format=gbrp[bgr4];"
+                  f"[bgr4][sw]blend=all_mode=screen:all_opacity=0.75,format=yuv420p[vs]")
+        vlast, ai = "[vs]", ai + 1
     if args.rays:
         rays = tmp / "rays.mp4"
         make_rays(total, rays)
@@ -628,7 +664,7 @@ def main():
     if args.hook:
         hk = ("{\\an8\\pos(%d,%d)\\fs%d\\bord8\\shad3\\fscx60\\fscy60\\alpha&HFF&"
               "\\t(0,180,\\fscx106\\fscy106\\alpha&H00&)\\t(180,280,\\fscx100\\fscy100)"
-              "\\fad(0,250)}%s") % (W // 2, int(H * 0.12), int(args.font_size * 1.45),
+              "\\fad(0,250)}%s") % (W // 2, int(H * 0.12), int(min(args.font_size * 1.45, 960 / (0.66 * max(1, len(args.hook))))),
                                      ass_escape(greek_upper(args.hook)))
         with ass.open("a", encoding="utf-8") as f:
             f.write(f"Dialogue: 2,{ass_time(0)},{ass_time(args.hook_dur)},Cap,,0,0,0,,{hk}\n")
