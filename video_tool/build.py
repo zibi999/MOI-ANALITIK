@@ -521,6 +521,42 @@ def make_sand(total, out, n=150, seed=5):
     proc.wait()
 
 
+def make_embers(total, out, n=70, seed=11):
+    """Искры костра: тёплые оранжевые искорки поднимаются снизу вверх, покачиваясь и мерцая.
+    Только осветляют кадр (режим «экран»)."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    w, h = W // 2, H // 2
+    x = rng.uniform(0, w, n); y = rng.uniform(0, h, n)
+    vy = rng.uniform(40, 95, n) / FPS; sw = rng.uniform(4, 12, n); sf = rng.uniform(0.3, 0.8, n)
+    r = rng.uniform(1.6, 3.6, n); br = rng.uniform(0.6, 1.0, n)
+    ph = rng.uniform(0, 6.28, n); fr = rng.uniform(1.0, 3.0, n)
+    col = np.array([255, 150, 60], np.float32)
+    proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                             "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-c:v", "libx264",
+                             "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(out)],
+                            stdin=subprocess.PIPE)
+    for f in range(int(total * FPS) + 2):
+        t = f / FPS
+        img = np.zeros((h, w), np.float32)
+        a = br * (0.55 + 0.45 * np.sin(ph + t * fr * 6.28))
+        xs = x + sw * np.sin(ph + t * sf * 6.28)
+        for i in range(n):
+            R = int(r[i] * 3) + 1
+            cx, cy = int(xs[i]), int(y[i])
+            x0, x1, y0, y1 = max(cx - R, 0), min(cx + R + 1, w), max(cy - R, 0), min(cy + R + 6, h)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            yy, xx = np.mgrid[y0:y1, x0:x1]
+            d2 = (xx - xs[i]) ** 2 + ((yy - y[i]) * 0.5) ** 2  # хвостик вниз — след подъёма
+            img[y0:y1, x0:x1] += np.exp(-d2 / (2 * r[i] ** 2)) * a[i] * 240
+        y -= vy
+        y[y < -5] += h + 10
+        proc.stdin.write(np.clip(img[..., None] * col / 255, 0, 255).astype(np.uint8).tobytes())
+    proc.stdin.close()
+    proc.wait()
+
+
 def make_leaks(total, out, seed=9):
     """Плёночные засветки (light leaks): большие мягкие тёплые пятна медленно плывут по краям кадра
     и «дышат». Только осветляют (режим «экран»), ничего не затемняют."""
@@ -594,6 +630,7 @@ def main():
     p.add_argument("--bokeh", action="store_true", help="тёплые огоньки боке (только осветляют)")
     p.add_argument("--xfade", type=float, default=0, help="мягкий переход между картинами, сек (0 = склейка)")
     p.add_argument("--sweep", action="store_true", help="тёплый блик-полоса на склейках (только осветляет)")
+    p.add_argument("--embers", action="store_true", help="искры костра поднимаются вверх (только осветляют)")
     p.add_argument("--sand", action="store_true", help="золотой песок песочных часов (падает вниз, только осветляет)")
     p.add_argument("--leaks", action="store_true", help="плёночные тёплые засветки по краям (только осветляют)")
     p.add_argument("--rays", action="store_true", help="лучи света сверху")
@@ -707,6 +744,13 @@ def main():
         fc.append(f"[{ai}:v]scale={W}:{H},format=gbrp[sd];{vlast}format=gbrp[bgr5];"
                   f"[bgr5][sd]blend=all_mode=screen:all_opacity=0.9,format=yuv420p[vsd]")
         vlast, ai = "[vsd]", ai + 1
+    if args.embers:
+        em = tmp / "embers.mp4"
+        make_embers(total, em)
+        inputs += ["-i", str(em)]
+        fc.append(f"[{ai}:v]scale={W}:{H},format=gbrp[em];{vlast}format=gbrp[bgr7];"
+                  f"[bgr7][em]blend=all_mode=screen:all_opacity=0.9,format=yuv420p[vem]")
+        vlast, ai = "[vem]", ai + 1
     if args.leaks:
         lk = tmp / "leaks.mp4"
         make_leaks(total, lk)
