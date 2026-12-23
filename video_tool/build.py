@@ -521,6 +521,36 @@ def make_sand(total, out, n=150, seed=5):
     proc.wait()
 
 
+def make_leaks(total, out, seed=9):
+    """Плёночные засветки (light leaks): большие мягкие тёплые пятна медленно плывут по краям кадра
+    и «дышат». Только осветляют (режим «экран»), ничего не затемняют."""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    w, h = W // 8, H // 8
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    cols = np.array([[255, 140, 60], [255, 90, 70], [255, 200, 120]], np.float32)
+    k = 3
+    ph = rng.uniform(0, 6.28, (k, 3)); sp = rng.uniform(0.05, 0.12, (k, 3))
+    proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                             "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-vf", f"scale={W}:{H}:flags=bicubic",
+                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(out)],
+                            stdin=subprocess.PIPE)
+    for f in range(int(total * FPS) + 2):
+        t = f / FPS
+        img = np.zeros((h, w, 3), np.float32)
+        for i in range(k):
+            # центр пятна ходит по краю кадра
+            ang = ph[i, 0] + t * sp[i, 0] * 6.28
+            cx = w * (0.5 + 0.62 * np.cos(ang)); cy = h * (0.5 + 0.55 * np.sin(ang * 0.8 + ph[i, 1]))
+            rad = w * (0.45 + 0.15 * np.sin(t * sp[i, 1] * 6.28 + ph[i, 2]))
+            a = 0.35 + 0.3 * (0.5 + 0.5 * np.sin(t * sp[i, 2] * 6.28 + ph[i, 1]))
+            g = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * rad ** 2))
+            img += g[..., None] * cols[i] * a
+        proc.stdin.write(np.clip(img, 0, 255).astype(np.uint8).tobytes())
+    proc.stdin.close()
+    proc.wait()
+
+
 def make_glow(character, width, out, margin=60, color=(255, 205, 120)):
     """Золотое сияние по контуру персонажа (PNG с прозрачностью, шире на margin со всех сторон)."""
     from PIL import Image, ImageFilter
@@ -565,6 +595,7 @@ def main():
     p.add_argument("--xfade", type=float, default=0, help="мягкий переход между картинами, сек (0 = склейка)")
     p.add_argument("--sweep", action="store_true", help="тёплый блик-полоса на склейках (только осветляет)")
     p.add_argument("--sand", action="store_true", help="золотой песок песочных часов (падает вниз, только осветляет)")
+    p.add_argument("--leaks", action="store_true", help="плёночные тёплые засветки по краям (только осветляют)")
     p.add_argument("--rays", action="store_true", help="лучи света сверху")
     p.add_argument("--glow", action="store_true", help="золотое пульсирующее сияние вокруг статуи")
     p.add_argument("--progress", action="store_true", help="полоса прогресса внизу")
@@ -676,6 +707,13 @@ def main():
         fc.append(f"[{ai}:v]scale={W}:{H},format=gbrp[sd];{vlast}format=gbrp[bgr5];"
                   f"[bgr5][sd]blend=all_mode=screen:all_opacity=0.9,format=yuv420p[vsd]")
         vlast, ai = "[vsd]", ai + 1
+    if args.leaks:
+        lk = tmp / "leaks.mp4"
+        make_leaks(total, lk)
+        inputs += ["-i", str(lk)]
+        fc.append(f"[{ai}:v]format=gbrp[lk];{vlast}format=gbrp[bgr6];"
+                  f"[bgr6][lk]blend=all_mode=screen:all_opacity=0.55,format=yuv420p[vlk]")
+        vlast, ai = "[vlk]", ai + 1
     if args.rays:
         rays = tmp / "rays.mp4"
         make_rays(total, rays)

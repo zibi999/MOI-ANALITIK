@@ -1,0 +1,13 @@
+Δεν χρειάζεται να απαντάς | aic94123__Pierre_Charles_Trémolières_Sancho_Panza_Being_Tossed_in_a_Blanket.jpg | 0.5 |
+Δεν χρειάζεται να εξηγείς | aic93900__Jean_Honoré_Fragonard_Portrait_of_a_Man_in_Costume.jpg | 0.5 | zoom_in
+Όποιος σε προσβάλλει | aic59894__Workshop_of_Frans_Hals_The_Rommel_Pot_Player.jpg | 0.5 | zoom_out
+όχι ποιος είσαι | aic61125__Artist_unknown_Man_in_Black.jpg | 0.5 | zoom_in
+Αν ένας σκύλος | aic49068__Eglon_van_der_Neer_Lady_Playing_with_a_Dog.jpg | 0.5 | tilt_down
+δεν σκύβεις | aic20697__Eugène_Carrière_Portrait_of_a_Lady_with_a_Dog.jpg | 0.5 | zoom_in
+Συνεχίζεις να περπατάς | aic87467__Henri_Fantin_Latour_Édouard_Manet.jpg | 0.5 | tilt_down
+Η απάντηση | aic81576__Anders_Zorn_Mrs_Potter_Palmer.jpg | 0.5 | zoom_out
+Η σιωπή | aic80587__Adolphe_Joseph_Thomas_Monticelli_Meditation_Seated_Woman_.jpg | 0.5 | zoom_in
+Ο δυνατός άνθρωπος | aic31233__Jean_Baptiste_François_Désoria_Portrait_of_Constance_Pipelet.jpg | 0.5 | tilt_down
+Είναι αυτός που | aic21907__Domenico_Theotokópoulos_called_El_Greco_Saint_Francis_Kneeling_in_Medi.jpg | 0.5 | zoom_out
+Κράτα την ηρεμία | aic59798__Abbott_Handerson_Thayer_Winged_Figure.jpg | 0.5 | zoom_in
+Είναι το μόνο | aic88632__Jacques_Louis_David_Madame_François_Buron.jpg | 0.5 | zoom_out
