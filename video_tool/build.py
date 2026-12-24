@@ -521,6 +521,32 @@ def make_sand(total, out, n=150, seed=5):
     proc.wait()
 
 
+def make_flare(total, out, seed=13):
+    """Утренний блик объектива: тёплое мягкое солнце с длинной горизонтальной (анаморфной) полосой
+    медленно плывёт по верхней части кадра и слегка «дышит». Только осветляет (режим «экран»)."""
+    import numpy as np
+    w, h = W // 4, H // 4
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    col_core = np.array([255, 225, 170], np.float32); col_streak = np.array([255, 170, 90], np.float32)
+    proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                             "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-", "-vf", f"scale={W}:{H}:flags=bicubic",
+                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(out)],
+                            stdin=subprocess.PIPE)
+    for f in range(int(total * FPS) + 2):
+        t = f / FPS
+        cx = w * (0.15 + 0.7 * (0.5 + 0.5 * np.sin(t * 0.09 * 6.28 - 1.57)))
+        cy = h * (0.16 + 0.04 * np.sin(t * 0.13 * 6.28))
+        k = 0.8 + 0.2 * np.sin(t * 0.5 * 6.28)
+        dx, dy = xx - cx, yy - cy
+        core = np.exp(-(dx ** 2 + dy ** 2) / (2 * (w * 0.06) ** 2)) * 0.9
+        halo = np.exp(-(dx ** 2 + dy ** 2) / (2 * (w * 0.28) ** 2)) * 0.35
+        streak = np.exp(-(dy ** 2) / (2 * (h * 0.006) ** 2)) * np.exp(-(dx ** 2) / (2 * (w * 0.55) ** 2)) * 0.7
+        img = (core[..., None] * col_core + halo[..., None] * col_core + streak[..., None] * col_streak) * k
+        proc.stdin.write(np.clip(img, 0, 255).astype(np.uint8).tobytes())
+    proc.stdin.close()
+    proc.wait()
+
+
 def make_embers(total, out, n=70, seed=11):
     """Искры костра: тёплые оранжевые искорки поднимаются снизу вверх, покачиваясь и мерцая.
     Только осветляют кадр (режим «экран»)."""
@@ -630,6 +656,7 @@ def main():
     p.add_argument("--bokeh", action="store_true", help="тёплые огоньки боке (только осветляют)")
     p.add_argument("--xfade", type=float, default=0, help="мягкий переход между картинами, сек (0 = склейка)")
     p.add_argument("--sweep", action="store_true", help="тёплый блик-полоса на склейках (только осветляет)")
+    p.add_argument("--flare", action="store_true", help="утренний анаморфный блик плывёт по верху кадра (только осветляет)")
     p.add_argument("--embers", action="store_true", help="искры костра поднимаются вверх (только осветляют)")
     p.add_argument("--sand", action="store_true", help="золотой песок песочных часов (падает вниз, только осветляет)")
     p.add_argument("--leaks", action="store_true", help="плёночные тёплые засветки по краям (только осветляют)")
@@ -744,6 +771,13 @@ def main():
         fc.append(f"[{ai}:v]scale={W}:{H},format=gbrp[sd];{vlast}format=gbrp[bgr5];"
                   f"[bgr5][sd]blend=all_mode=screen:all_opacity=0.9,format=yuv420p[vsd]")
         vlast, ai = "[vsd]", ai + 1
+    if args.flare:
+        fl = tmp / "flare.mp4"
+        make_flare(total, fl)
+        inputs += ["-i", str(fl)]
+        fc.append(f"[{ai}:v]format=gbrp[fl];{vlast}format=gbrp[bgr8];"
+                  f"[bgr8][fl]blend=all_mode=screen:all_opacity=0.6,format=yuv420p[vfl]")
+        vlast, ai = "[vfl]", ai + 1
     if args.embers:
         em = tmp / "embers.mp4"
         make_embers(total, em)
