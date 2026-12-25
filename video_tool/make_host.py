@@ -20,8 +20,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument("pool"); ap.add_argument("audio"); ap.add_argument("words"); ap.add_argument("out")
 ap.add_argument("--keys", required=True); ap.add_argument("--mode", default="color")
 ap.add_argument("--dur", type=float, default=0); ap.add_argument("--bust", default=str(HERE / "assets" / "marcus_aurelius.png"))
-ap.add_argument("--title", default=""); ap.add_argument("--gold", default=""); ap.add_argument("--seg", type=float, default=1.5)
-ap.add_argument("--trans", default="ink"); ap.add_argument("--subs", default="serif")
+ap.add_argument("--title", default=""); ap.add_argument("--gold", default=""); ap.add_argument("--seg", type=float, default=2.0)
+ap.add_argument("--trans", default="light"); ap.add_argument("--subs", default="marker")
+ap.add_argument("--starts", default="", help="времена начала картин через запятую (иначе равные --seg)")
 ap.add_argument("--handle", default="@mysoulbeats999"); ap.add_argument("--test", nargs="*")
 A = ap.parse_args()
 POOL = Path(A.pool); KEYS = A.keys.split(","); NOIR = A.mode == "noir"
@@ -66,15 +67,17 @@ def bg_src(k):
     return _bg[k]
 
 def bg_frame(k, p, z=1.0, idx=0):
-    im = bg_src(k); sc = 1.0 + 0.06 * p
+    im = bg_src(k); sc = 1.0 + 0.05 * p
     sc *= z
     w, h = int(W / sc * 1.0), int(H / sc * 1.0)
     # панорама: чётные — вправо, нечётные — влево
-    fx = (0.25 + 0.5 * p) if idx % 2 == 0 else (0.75 - 0.5 * p)
+    fx = 0.3 + 0.3 * p  # одно направление у всех картин — движение не «ломается» на стыке
     x = int((im.width - w) * fx); y = int((im.height - h) * 0.45)
     return im.crop((x, y, x + w, y + h)).resize((W, H), Image.BILINEAR)
 
-TR = 0.6  # длительность перехода
+TR = 1.0  # длительность перехода (длинная = плавная)
+def ease5(x):
+    x = max(0.0, min(1.0, x)); return x * x * x * (x * (6 * x - 15) + 10)
 _noise = {}
 def ink_mask(n, q):
     """органичная «чернильная» маска: шум + радиальный градиент из случайной точки"""
@@ -99,13 +102,21 @@ def hblur(im, amt):
         acc += np.roll(a, int((i - k / 2) * amt / k), axis=1)
     return Image.fromarray((acc / k).astype(np.uint8))
 
+STARTS = [float(x) for x in A.starts.split(",")] if A.starts else None
+def seg_at(t):
+    if not STARTS:
+        n = int(t // A.seg); return n, n * A.seg, A.seg
+    n = max(i for i, x in enumerate(STARTS) if x <= t + 1e-6)
+    e = STARTS[n + 1] if n + 1 < len(STARTS) else DUR
+    return n, STARTS[n], max(e - STARTS[n], 0.5)
+
 def background(t):
-    n = int(t // A.seg); s = n * A.seg; p = (t - s) / A.seg
+    n, s, L = seg_at(t); p = (t - s) / L
     k = KEYS[n % len(KEYS)]
     cur = bg_frame(k, p, 1.0, n)
     if n == 0 or t - s >= TR: return cur
-    q = ease((t - s) / TR)
-    prev = bg_frame(KEYS[(n - 1) % len(KEYS)], 1.0 + (t - s) / A.seg, 1.0, n - 1)
+    q = ease5((t - s) / TR)
+    prev = bg_frame(KEYS[(n - 1) % len(KEYS)], 1.0 + (t - s) / max(seg_at(s - 0.01)[2], 0.5), 1.0, n - 1)
     if A.trans == "ink":
         return Image.composite(cur, prev, ink_mask(n, (t - s) / TR))
     if A.trans == "slide":  # параллакс-пуш с размытием движения
@@ -117,9 +128,9 @@ def background(t):
     if A.trans == "light":  # диагональная шторка с мягким краем и золотой световой линией
         yy, xx = np.mgrid[0:H // 4, 0:W // 4].astype(np.float32)
         d = (xx * 4 / W) * 0.6 + (1 - yy * 4 / H) * 0.4  # 0..1 по диагонали
-        pos = q * 1.3 - 0.15
-        m = np.clip((pos - d) / 0.12, 0, 1)
-        glow = np.exp(-((d - pos + 0.06) / 0.035) ** 2) * 0.55 * np.sin(np.pi * q)
+        pos = q * 1.6 - 0.3
+        m = np.clip((pos - d) / 0.28, 0, 1); m = m * m * (3 - 2 * m)
+        glow = np.exp(-((d - pos + 0.14) / 0.09) ** 2) * 0.32 * np.sin(np.pi * q)
         M = Image.fromarray((m * 255).astype(np.uint8)).resize((W, H), Image.BILINEAR)
         out = np.asarray(Image.composite(cur, prev, M), np.float32)
         g = np.asarray(Image.fromarray((glow * 255).astype(np.uint8)).resize((W, H), Image.BILINEAR), np.float32)[..., None] / 255
