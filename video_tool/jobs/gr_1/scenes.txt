@@ -1,0 +1,20 @@
+Σταμάτα | Rembrandt_Christ_in_the_Storm_on_the_Lake_of_Galilee.jpg | 0.3
+ανθρώπους που αγαπούν | JEAN_LOUIS_THÉODORE_GÉRICAULT_-_La_Balsa_de_la_Medusa_(Museo_del_Louvre,_1818-19).jpg | 0.55
+Νομίζεις | John_William_Waterhouse_-_The_Lady_of_Shalott_-_Google_Art_P.jpg | 0.35
+να κρατάς | Rembrandt_Harmensz_van_Rijn_-_Return_of_the_Prodigal_Son_-_Google_Art_Project.jpg | 0.3
+όταν εκείνος | Death_of_Marat_by_David.jpg | 0.15
+Ξοδεύεις | Ilya_Repin_-_Barge_Haulers_on_the_Volga_-_Google_Art_Project.jpg | 0.25
+δίνεις συμβουλές | Rembrandt_-_The_Anatomy_Lesson_of_Dr_Nicolaes_Tulp.jpg | 0.85
+κουβαλάς | Jean-François_Millet_-_Gleaners_-_Google_Art_Project_2.jpg | 0.45
+Αλλά | Edvard_Munch,_1893,_The_Scream,_oil,_tempera_and_pastel_on_c.jpg | 0.5
+δεν μπορείς | David_-_The_Death_of_Socrates.jpg | 0.45
+περισσότερο | Georges_de_La_Tour_-_The_Repentant_Magdalen_-_Google_Art_Pro.jpg | 0.6
+Κάθε φορά | Gustave_Caillebotte_-_Paris_Street;_Rainy_Day_-_Google_Art_P.jpg | 0.8
+τα λάθη | The_Calling_of_Saint_Matthew-Caravaggo_(1599-1600).jpg | 0.2
+τους στερείς | Wright_of_Derby,_The_Orrery.jpg | 0.5
+και εξαντλείς | El_Tres_de_Mayo,_by_Francisco_de_Goya,_from_Prado_thin_black_margin.jpg | 0.42
+Κάποιες φορές | Rembrandt_van_Rijn_-_Self-Portrait_-_Google_Art_Project.jpg | 0.5
+η πιο υγιής | Caspar_David_Friedrich_-_Wanderer_above_the_sea_of_fog.jpg | 0.5
+είναι να κάνεις | Vasily_Perov_-_Портрет_Ф.М.Достоевского_-_Google_Art_Project.jpg | 0.5
+και να αφήσεις | The_Night_Watch_-_HD.jpg | 0.45
+την ευθύνη | Eugène_Delacroix_-_Le_28_Juillet._La_Liberté_guidant_le_peuple.jpg | 0.5

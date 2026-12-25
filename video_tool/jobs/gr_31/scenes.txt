@@ -1,0 +1,15 @@
+Δεν φοβάσαι | aic16636__Alfred_Stevens_Hesitation_Madame_Monteaux_.jpg | 0.5 | zoom_in
+Φοβάσαι ότι | aic64489__Robert_Henri_Young_Woman_in_Black.jpg | 0.5 | tilt_down
+αυτό που ήδη | aic136190__George_Peter_Alexander_Healy_Self_Portrait.jpg | 0.5 | zoom_out
+Γι' αυτό δεν στέλνεις | aic24315__Jacopo_Negretti_called_Palma_Giovane_Portrait_of_a_Gentleman.jpg | 0.5 | diag
+δεν ζητάς | aic24684__Alessandro_Allori_Francesco_de_Medici.jpg | 0.5 | zoom_in
+και δεν λες | aic44742__François_Boucher_Are_They_Thinking_about_the_Grape_Pensent_ils_au_rais.jpg | 0.55 | tilt_down
+Προτιμάς | aic105887__Aert_de_Gelder_Portrait_of_a_Young_Woman.jpg | 0.5 | zoom_out
+παρά να ακούσεις | aic21165__Marcellin_Gilbert_Desboutin_The_Conversation.jpg | 0.5 | tilt_down
+Αλλά η αλήθεια | aic16151__Ridolfo_Ghirlandaio_Portrait_of_a_Gentleman.jpg | 0.5 | zoom_in
+όταν δεν προσπαθείς | aic183006__Jean_Hey_the_Master_of_Moulins__Fragment_from_Christ_Carrying_the_Cros.jpg | 0.5 | zoom_out
+Απλώς την έδωσες | aic120170__Eastman_Johnson_Self_Portrait.jpg | 0.5 | diag
+Μια απόρριψη | aic79768__John_Wollaston_Portrait_of_a_Young_Man.jpg | 0.5 | tilt_down
+Λέει μόνο | aic94840__Workshop_of_Rembrandt_van_Rijn_Young_Woman_at_an_Open_Half_Door.jpg | 0.5 | zoom_in
+Και κάθε πόρτα | aic27307__Jacques_Louis_David_Madame_de_Pastoret_and_Her_Son.jpg | 0.5 | zoom_out
+σε φέρνει | aic14647__Pierre_Auguste_Renoir_Young_Woman_Sewing.jpg | 0.5 | zoom_in
