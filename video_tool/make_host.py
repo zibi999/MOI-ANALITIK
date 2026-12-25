@@ -53,7 +53,7 @@ def bg_src(k):
     if k not in _bg:
         im = Image.open(next(POOL.glob(k + "__*"))).convert("RGB")
         s = max(W * 1.25 / im.width, H * 1.12 / im.height)
-        im = im.resize((int(im.width * s), int(im.height * s)), Image.LANCZOS).filter(ImageFilter.GaussianBlur(2.2))
+        im = im.resize((int(im.width * s), int(im.height * s)), Image.LANCZOS)
         a = np.asarray(im, np.float32) / 255
         if NOIR:
             g = a @ np.array([0.3, 0.59, 0.11]); g = 0.5 + (g - 0.5) * 1.25; g = g * 0.78 + 0.06
@@ -98,7 +98,8 @@ shadow = Image.new("RGBA", bust.size, (0, 0, 0, 0)); shadow.putalpha(al.filter(I
 def place_bust(img, t):
     sc = 1.0 + 0.035 * ease(t / max(DUR, 1))  # медленное «дыхание»-наезд, без тряски
     size = (int(bust.width * sc), int(bust.height * sc))
-    x = (W - size[0]) // 2; y = H - size[1] + int(H * 0.0)
+    rise = 1 - ease(t / 3.0)  # статуя медленно поднимается снизу за 3 с
+    x = (W - size[0]) // 2; y = H - size[1] + int(size[1] * 0.75 * rise)
     for lay, off in ((shadow, (0, 30)), (rim, (0, 0)), (bust, (0, 0))):
         img.alpha_composite(lay.resize(size, Image.BILINEAR), (x + off[0], y + off[1]))
 
@@ -171,7 +172,7 @@ GR = [np.asarray(Image.fromarray(np.uint8(np.clip(rng.normal(128, 40, (H // 2, W
 def frame(t):
     img = background(t).convert("RGBA")
     place_bust(img, t); header(img, t); caption(img, t); watermark(img)
-    a = np.asarray(img.convert("RGB"), np.float32) + GR[int(t * 12) % 4] * 0.12
+    a = np.asarray(img.convert("RGB"), np.float32) + GR[int(t * 12) % 4] * 0.05
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 if A.test:
@@ -180,7 +181,7 @@ if A.test:
     raise SystemExit
 tmp = A.out + ".v.mp4"
 p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-                      "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", tmp], stdin=subprocess.PIPE)
+                      "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-pix_fmt", "yuv420p", tmp], stdin=subprocess.PIPE)
 for f in range(int(round(DUR * FPS))):
     p.stdin.write(frame(f / FPS).tobytes())
 p.stdin.close(); p.wait()
