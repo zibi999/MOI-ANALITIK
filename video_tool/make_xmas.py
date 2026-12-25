@@ -15,7 +15,7 @@ SERIF_I = "/usr/share/fonts/truetype/freefont/FreeSerifItalic.ttf"
 SERIF = "/usr/share/fonts/truetype/freefont/FreeSerif.ttf"
 
 # обратный отсчёт: (картина, год на экране) — от новых к древним
-COUNT = [("aic71573", 1915), ("aic111726", 1895), ("aic39496", 1888), ("aic20684", 1877),
+COUNT = [("aic71573", 2026), ("aic71573", 1915), ("aic111726", 1895), ("aic39496", 1888), ("aic20684", 1877),
          ("aic111736", 1870), ("aic80460", 1790), ("aic110872", 1550), ("aic16312", 1500),
          ("aic15468", 1434), ("aic16241", 1275), ("aic13208", 1099), ("aic111608", 628),
          ("aic58135", 130)]
@@ -110,7 +110,7 @@ def render(t):
         n = len(COUNT); dt = CD_END / n; i = min(int(t / dt), n - 1)
         img = frame_of(COUNT[i][0], (t - i * dt) / dt)
         # число «катится» к году этой картины за первые 0.15 с кадра
-        prev = 2025 if i == 0 else COUNT[i - 1][1]; q = min(1, (t - i * dt) / 0.15)
+        prev = 2026 if i == 0 else COUNT[i - 1][1]; q = min(1, (t - i * dt) / 0.15)
         year = int(round(prev + (COUNT[i][1] - prev) * q))
         return draw_lines(img, [[(str(year), 1.0)]], font(SERIF, 230), 0.42)
     seg = next(s for s in SEG if s[0] <= t < s[1])
