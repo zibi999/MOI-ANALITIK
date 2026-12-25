@@ -21,6 +21,7 @@ ap.add_argument("pool"); ap.add_argument("audio"); ap.add_argument("words"); ap.
 ap.add_argument("--keys", required=True); ap.add_argument("--mode", default="color")
 ap.add_argument("--dur", type=float, default=0); ap.add_argument("--bust", default=str(HERE / "assets" / "marcus_aurelius.png"))
 ap.add_argument("--title", default=""); ap.add_argument("--gold", default=""); ap.add_argument("--seg", type=float, default=1.5)
+ap.add_argument("--trans", default="ink"); ap.add_argument("--subs", default="serif")
 ap.add_argument("--handle", default="@mysoulbeats999"); ap.add_argument("--test", nargs="*")
 A = ap.parse_args()
 POOL = Path(A.pool); KEYS = A.keys.split(","); NOIR = A.mode == "noir"
@@ -73,14 +74,58 @@ def bg_frame(k, p, z=1.0, idx=0):
     x = int((im.width - w) * fx); y = int((im.height - h) * 0.45)
     return im.crop((x, y, x + w, y + h)).resize((W, H), Image.BILINEAR)
 
+TR = 0.6  # длительность перехода
+_noise = {}
+def ink_mask(n, q):
+    """органичная «чернильная» маска: шум + радиальный градиент из случайной точки"""
+    if n not in _noise:
+        r = np.random.default_rng(100 + n)
+        lo = r.random((12, 7)).astype(np.float32)
+        nz = np.asarray(Image.fromarray((lo * 255).astype(np.uint8)).resize((W // 4, H // 4), Image.BICUBIC), np.float32) / 255
+        lo2 = r.random((48, 27)).astype(np.float32)
+        nz2 = np.asarray(Image.fromarray((lo2 * 255).astype(np.uint8)).resize((W // 4, H // 4), Image.BICUBIC), np.float32) / 255
+        cx, cy = r.uniform(0.2, 0.8), r.uniform(0.15, 0.5)
+        yy, xx = np.mgrid[0:H // 4, 0:W // 4]
+        rad = np.hypot(xx / (W / 4) - cx, (yy / (H / 4) - cy) * 1.78) / 1.9
+        _noise[n] = rad * 0.7 + nz * 0.2 + nz2 * 0.1
+    f = _noise[n]; th = q * 1.15 - 0.05
+    m = np.clip((th - f) / 0.06, 0, 1)
+    return Image.fromarray((m * 255).astype(np.uint8)).resize((W, H), Image.BILINEAR)
+
+def hblur(im, amt):
+    if amt < 2: return im
+    a = np.asarray(im, np.float32); acc = np.zeros_like(a); k = 6
+    for i in range(k):
+        acc += np.roll(a, int((i - k / 2) * amt / k), axis=1)
+    return Image.fromarray((acc / k).astype(np.uint8))
+
 def background(t):
     n = int(t // A.seg); s = n * A.seg; p = (t - s) / A.seg
     k = KEYS[n % len(KEYS)]
-    cur = bg_frame(k, p, 1.0 + 0.08 * (1 - ease((t - s) / 0.3)), n)
-    if n > 0 and t - s < 0.22:
-        prev = bg_frame(KEYS[(n - 1) % len(KEYS)], 1.0 + (t - s) / A.seg, 1.0, n - 1)
-        cur = Image.blend(prev, cur, ease((t - s) / 0.22))
-    return cur
+    cur = bg_frame(k, p, 1.0, n)
+    if n == 0 or t - s >= TR: return cur
+    q = ease((t - s) / TR)
+    prev = bg_frame(KEYS[(n - 1) % len(KEYS)], 1.0 + (t - s) / A.seg, 1.0, n - 1)
+    if A.trans == "ink":
+        return Image.composite(cur, prev, ink_mask(n, (t - s) / TR))
+    if A.trans == "slide":  # параллакс-пуш с размытием движения
+        v = 4 * q * (1 - q)  # скорость (пик в середине)
+        out = Image.new("RGB", (W, H))
+        out.paste(hblur(prev, 90 * v), (int(-W * 0.4 * q), 0))
+        out.paste(hblur(cur, 90 * v), (int(W * (1 - q)), 0))
+        return out
+    if A.trans == "light":  # диагональная шторка с мягким краем и золотой световой линией
+        yy, xx = np.mgrid[0:H // 4, 0:W // 4].astype(np.float32)
+        d = (xx * 4 / W) * 0.6 + (1 - yy * 4 / H) * 0.4  # 0..1 по диагонали
+        pos = q * 1.3 - 0.15
+        m = np.clip((pos - d) / 0.12, 0, 1)
+        glow = np.exp(-((d - pos + 0.06) / 0.035) ** 2) * 0.55 * np.sin(np.pi * q)
+        M = Image.fromarray((m * 255).astype(np.uint8)).resize((W, H), Image.BILINEAR)
+        out = np.asarray(Image.composite(cur, prev, M), np.float32)
+        g = np.asarray(Image.fromarray((glow * 255).astype(np.uint8)).resize((W, H), Image.BILINEAR), np.float32)[..., None] / 255
+        out = 255 - (255 - out) * (1 - g * np.array([1.0, 0.82, 0.5]))  # screen золотом
+        return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+    return Image.blend(prev, cur, q)
 
 # ---------- бюст ----------
 bust = Image.open(A.bust).convert("RGBA")
@@ -115,39 +160,106 @@ def groups():
     return g
 G = groups()
 
-def caption(img, t):
+def cur_group(t):
     gi = None
     for i, g in enumerate(G):
-        if g[0]["start"] <= t:
-            gi = i
-    if gi is None: return
+        if g[0]["start"] <= t: gi = i
+    if gi is None: return None
     g = G[gi]
-    if gi + 1 < len(G) and t >= G[gi + 1][0]["start"]: return
-    if t > g[-1]["end"] + 0.6: return
-    q = ease((t - g[0]["start"]) / 0.14)
-    fnt = F("Inter.ttf", 96, [32, 900])
+    if t > g[-1]["end"] + 0.6 and not (gi + 1 < len(G)): return None
+    if t > g[-1]["end"] + 0.6: return None
+    return g
+
+def soft_shadow(lay, blur=12, op=0.75, dy=6):
+    a = lay.split()[3].filter(ImageFilter.GaussianBlur(blur)).point(lambda v: int(v * op))
+    sh = Image.new("RGBA", lay.size, (0, 0, 0, 0)); sh.putalpha(a)
+    out = Image.new("RGBA", lay.size, (0, 0, 0, 0)); out.alpha_composite(sh, (0, dy)); out.alpha_composite(lay)
+    return out
+
+def layout(words, fonts, maxw, gap):
+    d = ImageDraw.Draw(Image.new("RGBA", (8, 8)))
+    lines, cur, cw = [], [], 0
+    for i, (w, f) in enumerate(zip(words, fonts)):
+        ww = d.textlength(w, font=f)
+        if cur and cw + gap + ww > maxw:
+            lines.append((cur, cw)); cur, cw = [], 0
+        cur.append((i, ww)); cw += (gap if len(cur) > 1 else 0) + ww
+    if cur: lines.append((cur, cw))
+    return lines
+
+def caption(img, t):
+    g = cur_group(t)
+    if not g: return
+    Y = int(H * 0.69)
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
-    words = [UP(x["w"]) for x in g]
-    line = " ".join(words)
-    while d.textlength(line, font=fnt) > W * 0.9 and fnt.size > 60:
-        fnt = F("Inter.ttf", fnt.size - 6, [32, 900])
-    x = (W - d.textlength(line, font=fnt)) / 2; y = int(H * 0.705)
-    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0)); ds = ImageDraw.Draw(sh)
-    for wd, src in zip(words, g):
-        col = GOLDC if strip(src["w"]) in GOLD else (255, 255, 255)
-        d.text((x, y), wd, font=fnt, fill=col + (255,), stroke_width=3, stroke_fill=(20, 16, 12, 255))
-        ds.text((x, y + 6), wd, font=fnt, fill=(0, 0, 0, 230))
-        x += d.textlength(wd + " ", font=fnt)
-    sh = sh.filter(ImageFilter.GaussianBlur(10))
-    comp = Image.alpha_composite(sh, lay)
-    if q < 1:  # появление: из размытия и чуть крупнее
-        sc = 1.12 - 0.12 * q
-        comp = comp.filter(ImageFilter.GaussianBlur(6 * (1 - q)))
-        cw, chh = int(W * sc), int(H * sc); cx, cy = W / 2, y + 50
-        big = comp.resize((cw, chh), Image.BILINEAR)
-        comp = Image.new("RGBA", (W, H), (0, 0, 0, 0)); comp.alpha_composite(big, (int(cx - cx * sc), int(cy - cy * sc)))
-        comp.putalpha(comp.split()[3].point(lambda v: int(v * q)))
-    img.alpha_composite(comp)
+    if A.subs == "serif":  # модерн: sans + золотой курсив-серифа, слова выезжают по одному из-под маски
+        raw = [x["w"] for x in g]
+        fonts = [F("NotoSerifDisplay-Italic.ttf", 118, [100, 600]) if strip(w) in GOLD else F("Inter.ttf", 92, [32, 760]) for w in raw]
+        lines = layout(raw, fonts, W * 0.86, 26)
+        y = Y
+        for ln, lw in lines:
+            x = (W - lw) / 2
+            for i, ww in ln:
+                w, f, src = raw[i], fonts[i], g[i]
+                q = ease((t - src["start"]) / 0.22)
+                if q > 0:
+                    col = GOLDC if strip(w) in GOLD else (255, 255, 255)
+                    wl = Image.new("RGBA", (int(ww) + 40, 170), (0, 0, 0, 0))
+                    ImageDraw.Draw(wl).text((20, int(28 + 60 * (1 - q)) - (18 if f.size > 100 else 0)), w, font=f, fill=col + (int(255 * min(1, q * 1.4)),))
+                    lay.alpha_composite(wl, (int(x) - 20, y - 20))
+                x += ww + 26
+            y += 122
+        img.alpha_composite(soft_shadow(lay, 14, 0.8, 5)); return
+    if A.subs == "glass":  # «стеклянная» карточка: матовое стекло, будущие слова полупрозрачные
+        raw = [x["w"] for x in g]; f = F("Inter.ttf", 84, [32, 800])
+        lines = layout(raw, [f] * len(raw), W * 0.78, 22)
+        bw = max(lw for _, lw in lines) + 90; bh = 110 * len(lines) + 60
+        q = ease((t - g[0]["start"]) / 0.18); sc = 0.92 + 0.08 * q
+        x0, y0 = (W - bw) / 2, Y - 30
+        box = (int(x0), int(y0), int(x0 + bw), int(y0 + bh))
+        base = img.convert("RGB").crop(box).filter(ImageFilter.GaussianBlur(26))
+        base = Image.blend(base, Image.new("RGB", base.size, (40, 34, 30)), 0.35).convert("RGBA")
+        m = Image.new("L", base.size, 0); ImageDraw.Draw(m).rounded_rectangle((0, 0, base.width - 1, base.height - 1), 40, fill=int(255 * q))
+        card = Image.new("RGBA", base.size, (0, 0, 0, 0)); card.paste(base, (0, 0), m)
+        dc = ImageDraw.Draw(card)
+        dc.rounded_rectangle((0, 0, base.width - 1, base.height - 1), 40, outline=(255, 255, 255, int(70 * q)), width=2)
+        yy = 30
+        for ln, lw in lines:
+            xx = (bw - lw) / 2
+            for i, ww in ln:
+                said = t >= g[i]["start"]
+                col = (GOLDC if strip(raw[i]) in GOLD else (255, 255, 255)) if said else (255, 255, 255)
+                dc.text((xx, yy), raw[i], font=f, fill=col + (int((255 if said else 95) * q),))
+                xx += ww + 22
+            yy += 110
+        if sc < 1:
+            card = card.resize((int(card.width * sc), int(card.height * sc)), Image.BILINEAR)
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0)); sh.alpha_composite(card, (int(W / 2 - card.width / 2), int(y0 + bh / 2 - card.height / 2)))
+        img.alpha_composite(soft_shadow(sh, 30, 0.5, 14)); return
+    # marker: КАПС, текущее слово на золотом мазке-маркере, который «рисуется» слева направо
+    raw = [UP(x["w"]) for x in g]; f = F("Inter.ttf", 96, [32, 900])
+    lines = layout(raw, [f] * len(raw), W * 0.88, 30)
+    y = Y
+    for ln, lw in lines:
+        x = (W - lw) / 2
+        for i, ww in ln:
+            src = g[i]; active = src["start"] <= t < (g[i + 1]["start"] if i + 1 < len(g) else src["end"] + 0.6)
+            if active:
+                q = ease((t - src["start"]) / 0.16)
+                st = Image.new("RGBA", (int(ww) + 60, 150), (0, 0, 0, 0)); ds = ImageDraw.Draw(st)
+                ex = int(20 + (ww + 20) * q)
+                ds.rounded_rectangle((10, 22, ex, 132), 18, fill=GOLDC + (255,))
+                for j in range(0, ex, 14):  # рваный край кисти
+                    ds.ellipse((j, 14 + (j * 7) % 11, j + 16, 30 + (j * 7) % 11), fill=GOLDC + (255,))
+                    ds.ellipse((j, 124 - (j * 5) % 9, j + 16, 140 - (j * 5) % 9), fill=GOLDC + (255,))
+                st = st.rotate(-2, resample=Image.BICUBIC, expand=False)
+                lay.alpha_composite(st, (int(x) - 25, y - 14))
+                d.text((x, y), raw[i], font=f, fill=(24, 18, 12, 255))
+            else:
+                d.text((x, y), raw[i], font=f, fill=(255, 255, 255, 255), stroke_width=3, stroke_fill=(20, 16, 12, 255))
+            x += ww + 30
+        y += 124
+    img.alpha_composite(soft_shadow(lay, 10, 0.7, 6))
 
 def header(img, t):
     if not A.title: return
