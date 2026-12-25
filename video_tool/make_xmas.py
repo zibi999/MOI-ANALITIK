@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Рождественский ролик без звука (по мотивам референса пользователя):
-быстрый обратный отсчёт лет по искусству разных веков -> Рождество ->
-слова кондака «Χριστός γεννάται, δοξάσατε...» появляются по слову.
-Только картины AIC (public domain). Без затемнений-фейдов: чёрные карточки — жёсткие склейки."""
+"""Рождественский ролик БЕЗ ЗВУКА, 47 с, 1080x1920 — по таймингу референса пользователя
+(музыку пользователь ставит сам в TikTok, тот же звук, что в референсе).
+0–6.5 с: обратный отсчёт лет по картинам исторических событий (от новых к древним) ->
+6.5 с: Рождество -> слова (греческий перевод гимна референса) по слову, в те же моменты.
+Только картины AIC (public domain). Склейки жёсткие, как в референсе; чёрные карточки — часть стиля референса."""
 import subprocess, sys
 from pathlib import Path
 import numpy as np
@@ -13,28 +14,42 @@ POOL = Path(sys.argv[1]); OUT = sys.argv[2]
 SERIF_I = "/usr/share/fonts/truetype/freefont/FreeSerifItalic.ttf"
 SERIF = "/usr/share/fonts/truetype/freefont/FreeSerif.ttf"
 
-# обратный отсчёт: (файл, год картины)
-COUNT = [("aic71573", 1915), ("aic80499", 1898), ("aic20684", 1877), ("aic110872", 1550),
-         ("aic25740", 1490), ("aic129756", 1435), ("aic15468", 1434), ("aic25770", 1370),
-         ("aic16241", 1275), ("aic58135", 130)]
-CD_END = 7.0
-# сегменты: (start, end, файл|None=чёрная карточка, [(t, слово)], строка-предисловие)
+# обратный отсчёт: (картина, год на экране) — от новых к древним
+COUNT = [("aic71573", 1915), ("aic111726", 1895), ("aic39496", 1888), ("aic20684", 1877),
+         ("aic111736", 1870), ("aic80460", 1790), ("aic110872", 1550), ("aic16312", 1500),
+         ("aic15468", 1434), ("aic16241", 1275), ("aic13208", 1099), ("aic111608", 628),
+         ("aic58135", 130)]
+CD_END = 6.5
+
+# (start, end, картина|None, [(время, слово)], размер шрифта)
+# слово, начинающееся с "\n", — с новой строки; "|" — очистить предыдущие слова
 SEG = [
-    (7.0, 10.5, "aic16205", [(7.2, "~4 π.Χ."), (8.2, "\nΗ Γέννηση του Χριστού")]),
-    (10.5, 13.0, None, [(10.7, "Χριστός"), (11.6, "γεννάται,")]),
-    (13.0, 16.5, "aic16212", [(12.0, "Χριστός γεννάται,"), (13.3, "δοξάσατε")]),
-    (16.5, 19.0, None, [(16.7, "Χριστός"), (17.4, "εξ"), (17.9, "ουρανών,")]),
-    (19.0, 22.5, "aic111441", [(18.0, "Χριστός εξ ουρανών,"), (19.3, "απαντήσατε")]),
-    (22.5, 25.0, None, [(22.7, "Χριστός"), (23.4, "επί"), (23.9, "γης,")]),
-    (25.0, 28.5, "aic184371", [(24.0, "Χριστός επί γης,"), (25.3, "υψώθητε")]),
-    (28.5, 31.5, "aic80530", []),
-    (31.5, 34.5, "aic21937", []),
-    (34.5, 37.5, "aic111456", []),
-    (37.5, 40.5, "aic100345", []),
-    (40.5, 43.5, None, [(40.7, "Καλά"), (41.4, "Χριστούγεννα")]),
-    (43.5, 47.0, "aic16134", [(42.5, "Καλά Χριστούγεννα")]),
+    (6.5, 8.5, "aic16205", [(7.0, "~4 π.Χ."), (7.5, "|Η Γέννηση"), (7.75, "του Χριστού")], 96),
+    (8.5, 10.5, None, [(8.5, "Δόξα"), (9.0, "στον"), (9.25, "Θεό"), (9.5, "|λαοί,"), (10.0, "υμνήστε")], 92),
+    (10.5, 11.25, "aic80530", [(10.5, "Χριστός"), (11.0, "γεννήθηκε")], 92),
+    (11.25, 12.75, "aic111456", [(11.25, "Δόξα"), (11.75, "στον"), (12.0, "Θεό"), (12.25, "Πατέρα")], 92),
+    (12.75, 14.75, "aic111441", [(13.75, "ψάλλουν"), (14.25, "ύμνους")], 92),
+    (14.75, 17.25, None, [(14.75, "Δόξα"), (15.25, "στον"), (15.75, "Ιησού,"), (16.0, "\nέρχεται"), (16.25, "ο Σωτήρας")], 92),
+    (17.25, 22.0, "aic109220", [], 92),
+    (22.0, 22.5, "aic16212", [(22.0, "καλέ μου"), (22.25, "Ιησού")], 92),
 ]
-XF = 0.5  # мягкий переход между соседними картинами (не через чёрное)
+# быстрая нарезка 22.5–26.25 по 0.25 с, как в референсе
+FAST = ["aic184371", "aic21937", "aic100345", "aic15496", "aic16134", "aic16327", "aic16257", "aic16275",
+        "aic37743", "aic16333", "aic16205", "aic111441", "aic80530", "aic111456", "aic16212"]
+for i, k in enumerate(FAST):
+    SEG.append((22.5 + i * 0.25, 22.75 + i * 0.25, k, [], 92))
+SEG += [
+    (26.25, 27.5, "aic111456", [], 92),
+    (27.5, 28.75, "aic80530", [], 92),
+    (28.75, 29.75, "aic16327", [], 92),
+    (29.75, 31.0, "aic16134", [], 92),
+    (31.0, 33.0, None, [(31.25, "ας"), (31.6, "ψάλλουμε"), (32.0, "μαζί"), (32.25, "\nστον"), (32.5, "Ιησού"), (32.75, "μας")], 92),
+    (33.0, 35.0, None, [(33.25, "δρόμος"), (33.75, "αγάπης"), (34.25, "\nκαι"), (34.75, "φωτός")], 92),
+    (35.0, 38.0, "aic184371", [], 92),
+    (38.0, 41.0, "aic100345", [], 92),
+    (41.0, 44.0, None, [(41.25, "Καλά"), (41.75, "Χριστούγεννα")], 100),
+    (44.0, 47.0, "aic16212", [(43.0, "Καλά Χριστούγεννα")], 100),
+]
 
 def find(key):
     return next(POOL.glob(key + "__*"))
@@ -48,90 +63,78 @@ def base(key):
     return _cache[key]
 
 def frame_of(key, p):
-    """p 0..1 — прогресс сегмента: медленный наезд, у широких картин — панорама."""
+    """p 0..1: медленный наезд; у широких картин — панорама."""
     b = base(key)
     z = 1.0 + 0.07 * p
-    # размер окна в координатах base
-    sc = (b.height / H) / z if b.width / b.height > W / H else (b.width / W) / z
+    sc = min(b.width / W, b.height / H) / z
     cw, ch = int(W * sc), int(H * sc)
-    if b.width - cw > b.height - ch:  # широкая — панорама слева направо
-        x = int((b.width - cw) * (0.2 + 0.6 * p)); y = (b.height - ch) // 2
+    if b.width - cw > b.height - ch:
+        x = int((b.width - cw) * (0.25 + 0.5 * p)); y = (b.height - ch) // 2
     else:
-        x = (b.width - cw) // 2; y = int((b.height - ch) * (0.35 + 0.15 * p))
+        x = (b.width - cw) // 2; y = int((b.height - ch) * (0.3 + 0.2 * p))
     return b.crop((x, y, x + cw, y + ch)).resize((W, H), Image.BILINEAR)
 
-f_word = ImageFont.truetype(SERIF_I, 92)
-f_num = ImageFont.truetype(SERIF, 250)
-f_sub = ImageFont.truetype(SERIF_I, 80)
+_fonts = {}
+def font(path, size):
+    if (path, size) not in _fonts:
+        _fonts[(path, size)] = ImageFont.truetype(path, size)
+    return _fonts[(path, size)]
 
-def draw_text(img, lines, font, alpha_last=1.0, y_center=0.5):
-    """lines: список строк; последняя строка может проявляться (alpha_last)."""
+def draw_lines(img, lines, fnt, y_center):
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
     sh = Image.new("RGBA", (W, H), (0, 0, 0, 0)); ds = ImageDraw.Draw(sh)
-    lh = font.size * 1.25; y0 = H * y_center - lh * len(lines) / 2
-    for i, (txt, a) in enumerate(lines):
-        tw = d.textlength(txt, font=font); x = (W - tw) / 2; y = y0 + i * lh
-        d.text((x, y), txt, font=font, fill=(255, 255, 255, int(255 * a)))
-        ds.text((x + 3, y + 4), txt, font=font, fill=(0, 0, 0, int(150 * a)))
+    lh = fnt.size * 1.25; y0 = H * y_center - lh * len(lines) / 2
+    for i, words in enumerate(lines):
+        full = " ".join(w for w, _ in words); x = (W - d.textlength(full, font=fnt)) / 2; y = y0 + i * lh
+        for w, a in words:  # по слову, чтобы новое слово проявлялось
+            d.text((x, y), w, font=fnt, fill=(255, 255, 255, int(255 * a)))
+            ds.text((x + 3, y + 4), w, font=fnt, fill=(0, 0, 0, int(140 * a)))
+            x += d.textlength(w + " ", font=fnt)
     sh = sh.filter(ImageFilter.GaussianBlur(6))
     img = img.convert("RGBA"); img.alpha_composite(sh); img.alpha_composite(lay)
     return img.convert("RGB")
 
-def wrap(words, font, maxw=W * 0.86):
+def layout(vis, fnt, maxw=W * 0.86):
     d = ImageDraw.Draw(Image.new("RGB", (1, 1))); lines = [[]]
-    for w, a in words:
+    for w, a in vis:
         if w.startswith("\n"):
             lines.append([]); w = w[1:]
         test = " ".join(x for x, _ in lines[-1] + [(w, a)])
-        if lines[-1] and d.textlength(test, font=font) > maxw:
+        if lines[-1] and d.textlength(test, font=fnt) > maxw:
             lines.append([])
         lines[-1].append((w, a))
-    out = []
-    for ln in lines:
-        txt = " ".join(x for x, _ in ln); a = min(a for _, a in ln) if ln else 1
-        out.append((txt, a))
-    return out
-
-def year_at(t):
-    ks = [(i * CD_END / len(COUNT), y) for i, (_, y) in enumerate(COUNT)]
-    if t < ks[0][0] + 0.15:
-        return 2025 + (ks[0][1] - 2025) * (t / 0.15)
-    for (t0, y0), (t1, y1) in zip(ks, ks[1:] + [(CD_END, 0)]):
-        if t0 <= t < t1:
-            return y0 + (y1 - y0) * min(1, (t - t0) / 0.35)
-    return 0
+    return [l for l in lines if l]
 
 def render(t):
     if t < CD_END:
-        i = int(t / (CD_END / len(COUNT)))
-        key = COUNT[i][0]; p = (t - i * CD_END / len(COUNT)) / (CD_END / len(COUNT))
-        img = frame_of(key, p)
-        return draw_text(img, [(f"{int(round(year_at(t)))}", 1.0)], f_num, y_center=0.42)
-    for si, (s, e, key, words) in enumerate(SEG):
-        if s <= t < e:
-            break
+        n = len(COUNT); dt = CD_END / n; i = min(int(t / dt), n - 1)
+        img = frame_of(COUNT[i][0], (t - i * dt) / dt)
+        # число «катится» к году этой картины за первые 0.15 с кадра
+        prev = 2025 if i == 0 else COUNT[i - 1][1]; q = min(1, (t - i * dt) / 0.15)
+        year = int(round(prev + (COUNT[i][1] - prev) * q))
+        return draw_lines(img, [[(str(year), 1.0)]], font(SERIF, 230), 0.42)
+    seg = next(s for s in SEG if s[0] <= t < s[1])
+    s, e, key, words, fs = seg
     p = (t - s) / (e - s)
     if key is None:
         img = Image.new("RGB", (W, H), (0, 0, 0))
     else:
         img = frame_of(key, p)
-        # мягкий переход в следующую картину
-        if si + 1 < len(SEG) and SEG[si + 1][2] and e - t < XF:
-            n = SEG[si + 1]; q = 1 - (e - t) / XF
-            img = Image.blend(img, frame_of(n[2], 0.0), q)
-        # тёплое «дыхание» света — только осветление
-        k = 1.0 + 0.04 * (0.5 + 0.5 * np.sin(t * 2.1))
+        k = 1.0 + 0.04 * (0.5 + 0.5 * np.sin(t * 2.1))  # тёплое «дыхание» — только осветление
         img = Image.fromarray(np.clip(np.asarray(img, np.float32) * k, 0, 255).astype(np.uint8))
-    vis = [(w, min(1.0, (t - tw) / 0.3)) for tw, w in words if t >= tw]
+    vis = []
+    for tw, w in words:
+        if t >= tw:
+            if w.startswith("|"):
+                vis = []; w = w[1:]
+            vis.append((w, min(1.0, (t - tw) / 0.25)))
     if vis:
-        font = f_word
-        if key == "aic16205":
-            font = f_sub
-        img = draw_text(img, wrap(vis, font), font, y_center=0.40)
+        fnt = font(SERIF_I, fs)
+        img = draw_lines(img, layout(vis, fnt), fnt, 0.42)
     return img
 
 proc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-                         "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+                         "-r", str(FPS), "-i", "-", "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
                          "-pix_fmt", "yuv420p", "-movflags", "+faststart", OUT], stdin=subprocess.PIPE)
 for f in range(int(TOTAL * FPS)):
     proc.stdin.write(render(f / FPS).tobytes())
