@@ -325,10 +325,10 @@ if A.test:
     raise SystemExit
 tmp = A.out + ".v.mp4"
 p = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-                      "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-pix_fmt", "yuv420p", tmp], stdin=subprocess.PIPE)
+                      "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-maxrate", "6M", "-bufsize", "12M", "-pix_fmt", "yuv420p", tmp], stdin=subprocess.PIPE)
 for f in range(int(round(DUR * FPS))):
     p.stdin.write(frame(f / FPS).tobytes())
 p.stdin.close(); p.wait()
 subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", tmp, "-i", A.audio, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac",
-                "-b:a", "192k", "-t", f"{DUR:.3f}", A.out], check=True)
+                "-b:a", "192k", "-movflags", "+faststart", "-t", f"{DUR:.3f}", A.out], check=True)
 Path(tmp).unlink(); print("Готово:", A.out)
