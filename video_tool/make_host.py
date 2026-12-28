@@ -23,6 +23,13 @@ ap.add_argument("--dur", type=float, default=0); ap.add_argument("--bust", defau
 ap.add_argument("--title", default=""); ap.add_argument("--gold", default=""); ap.add_argument("--seg", type=float, default=2.0)
 ap.add_argument("--trans", default="light"); ap.add_argument("--subs", default="marker")
 ap.add_argument("--starts", default="", help="времена начала картин через запятую (иначе равные --seg)")
+ap.add_argument("--bust-h", type=float, default=0.60)
+ap.add_argument("--text-y", type=float, default=0.69)
+ap.add_argument("--crop-top", type=float, default=1.0, help="оставить верхнюю долю статуи")
+ap.add_argument("--bust-x", type=int, default=0)
+ap.add_argument("--surreal", default="", help="sky | shatter")
+ap.add_argument("--sky-img", default="")
+ap.add_argument("--surreal-start", type=float, default=4.0)
 ap.add_argument("--handle", default="@mysoulbeats999"); ap.add_argument("--test", nargs="*")
 A = ap.parse_args()
 POOL = Path(A.pool); KEYS = A.keys.split(","); NOIR = A.mode == "noir"
@@ -140,7 +147,8 @@ def background(t):
 
 # ---------- бюст ----------
 bust = Image.open(A.bust).convert("RGBA")
-BH = int(H * 0.60); bust = bust.resize((int(bust.width * BH / bust.height), BH), Image.LANCZOS)
+if A.crop_top < 1: bust = bust.crop((0, 0, bust.width, int(bust.height * A.crop_top)))
+BH = int(H * A.bust_h); bust = bust.resize((int(bust.width * BH / bust.height), BH), Image.LANCZOS)
 if bust.width > W * 0.98:
     bw = int(W * 0.98); bust = bust.resize((bw, int(bust.height * bw / bust.width)), Image.LANCZOS)
 if NOIR:
@@ -151,12 +159,25 @@ RIMC = (255, 236, 200) if NOIR else (255, 205, 120)
 rim = Image.new("RGBA", bust.size, RIMC + (0,)); rim.putalpha(edge.filter(ImageFilter.GaussianBlur(6)).point(lambda v: int(v * 0.55)))
 shadow = Image.new("RGBA", bust.size, (0, 0, 0, 0)); shadow.putalpha(al.filter(ImageFilter.GaussianBlur(30)).point(lambda v: int(v * 0.65)))
 
+import surreal
+SKY = Image.open(A.sky_img).convert("RGB") if A.sky_img else None
 def place_bust(img, t):
     sc = 1.0 + 0.035 * ease(t / max(DUR, 1))  # медленное «дыхание»-наезд, без тряски
     size = (int(bust.width * sc), int(bust.height * sc))
     rise = 1 - ease(t / 3.0)  # статуя медленно поднимается снизу за 3 с
-    x = (W - size[0]) // 2; y = H - size[1] + int(size[1] * 0.75 * rise)
-    for lay, off in ((shadow, (0, 30)), (rim, (0, 0)), (bust, (0, 0))):
+    x = (W - size[0]) // 2 + A.bust_x; y = H - size[1] + int(size[1] * 0.75 * rise)
+    if A.surreal != "shatter": img.alpha_composite(shadow.resize(size, Image.BILINEAR), (x, y + 30))
+    if A.surreal == "sky":
+        img.alpha_composite(rim.resize(size, Image.BILINEAR), (x, y))
+        img.alpha_composite(surreal.sky_inside(bust, t, SKY).resize(size, Image.BILINEAR), (x, y)); return
+    if A.surreal == "shatter":  # статуя собирается из осколков в начале и рассыпается в конце
+        x = (W - size[0]) // 2 + A.bust_x; y = H - size[1]
+        T = 6.0 * (1 - ease(t / A.surreal_start)) + 6.0 * ease((t - (DUR - 3.0)) / 3.0)
+        lay = surreal.shatter(bust, T)
+        pad = lay.height - bust.height
+        lay = lay.resize((size[0], int(lay.height * sc)), Image.BILINEAR)
+        img.alpha_composite(lay, (x, y - int(pad * sc))); return
+    for lay, off in ((rim, (0, 0)), (bust, (0, 0))):
         img.alpha_composite(lay.resize(size, Image.BILINEAR), (x + off[0], y + off[1]))
 
 # ---------- субтитры ----------
@@ -201,7 +222,7 @@ def layout(words, fonts, maxw, gap):
 def caption(img, t):
     g = cur_group(t)
     if not g: return
-    Y = int(H * 0.69)
+    Y = int(H * A.text_y)
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(lay)
     if A.subs == "serif":  # модерн: sans + золотой курсив-серифа, слова выезжают по одному из-под маски
         raw = [x["w"] for x in g]
