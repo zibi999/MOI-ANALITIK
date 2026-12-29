@@ -268,6 +268,45 @@ def caption(img, t):
             card = card.resize((int(card.width * sc), int(card.height * sc)), Image.BILINEAR)
         sh = Image.new("RGBA", (W, H), (0, 0, 0, 0)); sh.alpha_composite(card, (int(W / 2 - card.width / 2), int(y0 + bh / 2 - card.height / 2)))
         img.alpha_composite(soft_shadow(sh, 30, 0.5, 14)); return
+    if A.subs == "pop":  # Fira Black: толстая обводка, текущее слово жёлтое и «выпрыгивает»
+        raw = [UP(x["w"]) for x in g]; f = F("FiraSansExtraCondensed-Black.ttf", 132)
+        lines = layout(raw, [f] * len(raw), W * 0.9, 26)
+        y = Y
+        for ln, lw in lines:
+            x = (W - lw) / 2
+            for i, ww in ln:
+                src = g[i]; nxt = g[i + 1]["start"] if i + 1 < len(g) else src["end"] + 0.6
+                if t < src["start"]:
+                    x += ww + 26; continue
+                active = t < nxt
+                q = ease((t - src["start"]) / 0.14); sc = 1.0 + 0.22 * (1 - q) if active else 1.0
+                col = (255, 216, 74) if active else ((255, 255, 255) if strip(src["w"]) not in GOLD else (255, 236, 170))
+                wl = Image.new("RGBA", (int(ww) + 60, 190), (0, 0, 0, 0))
+                ImageDraw.Draw(wl).text((30, 20), raw[i], font=f, fill=col + (255,), stroke_width=9, stroke_fill=(0, 0, 0, 255))
+                if sc != 1.0:
+                    wl = wl.resize((int(wl.width * sc), int(wl.height * sc)), Image.BILINEAR)
+                lay.alpha_composite(wl, (int(x + ww / 2 - wl.width / 2), int(y + 75 - wl.height / 2)))
+                x += ww + 26
+            y += 140
+        img.alpha_composite(soft_shadow(lay, 16, 0.6, 8)); return
+    if A.subs == "box":  # белые плашки как в сторис, чёрный текст, текущее слово — цветной фон
+        raw = [x["w"] for x in g]; f = F("Inter.ttf", 78, [32, 800])
+        lines = layout(raw, [f] * len(raw), W * 0.84, 18)
+        q0 = ease((t - g[0]["start"]) / 0.2); y = Y
+        for ln, lw in lines:
+            x = (W - lw) / 2
+            d.rounded_rectangle((x - 28, y - 14 + 20 * (1 - q0), x + lw + 28, y + 100 + 20 * (1 - q0)), 22, fill=(255, 255, 255, int(245 * q0)))
+            for i, ww in ln:
+                src = g[i]; nxt = g[i + 1]["start"] if i + 1 < len(g) else src["end"] + 0.6
+                yy = y + 20 * (1 - q0)
+                if src["start"] <= t < nxt:
+                    d.rounded_rectangle((x - 10, yy - 4, x + ww + 10, yy + 90), 14, fill=(196, 40, 52, int(255 * q0)))
+                    d.text((x, yy), raw[i], font=f, fill=(255, 255, 255, int(255 * q0)))
+                else:
+                    d.text((x, yy), raw[i], font=f, fill=(18, 18, 18, int(255 * q0)))
+                x += ww + 18
+            y += 118
+        img.alpha_composite(soft_shadow(lay, 18, 0.45, 10)); return
     # marker: КАПС, текущее слово на золотом мазке-маркере, который «рисуется» слева направо
     raw = [UP(x["w"]) for x in g]; f = F("Inter.ttf", 96, [32, 900])
     lines = layout(raw, [f] * len(raw), W * 0.88, 30)
